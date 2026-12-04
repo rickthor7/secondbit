@@ -1,6 +1,8 @@
 import { BrowserRouter, Routes, Route, useLocation, Navigate } from "react-router-dom";
 import type { ReactNode } from "react";
 import { ThemeProvider } from "@/hooks/useTheme";
+import { AuthProvider } from "@/hooks/useAuth";
+import RoleRoute from "@/components/auth/RoleRoute";
 import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import BottomNav from "@/components/layout/BottomNav";
@@ -44,7 +46,11 @@ import AdminUMKMReports from "@/pages/admin/UMKMReports";
 import AdminModulePage from "@/pages/admin/ModulePage";
 
 function withLayout(role: DashboardRole, page: ReactNode) {
-  return <DashboardLayout role={role}>{page}</DashboardLayout>;
+  return (
+    <RoleRoute allowedRoles={[role]}>
+      <DashboardLayout role={role}>{page}</DashboardLayout>
+    </RoleRoute>
+  );
 }
 
 function AppShell() {
@@ -121,9 +127,11 @@ function AppShell() {
 export default function App() {
   return (
     <ThemeProvider>
-      <BrowserRouter>
-        <AppShell />
-      </BrowserRouter>
+      <AuthProvider>
+        <BrowserRouter>
+          <AppShell />
+        </BrowserRouter>
+      </AuthProvider>
     </ThemeProvider>
   );
 }

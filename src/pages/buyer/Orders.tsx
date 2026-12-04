@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ClipboardList,
@@ -14,9 +14,11 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import StatusPill, { type PillTone } from "@/components/dashboard/StatusPill";
-import { orders, formatPrice } from "@/data/mockData";
+import { orders as fallbackOrders, formatPrice } from "@/data/mockData";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchBuyerOrders } from "@/services/database";
 import { showReportUMKMModal } from "@/utils/showReportUMKMModal";
-import type { OrderStatus } from "@/types";
+import type { Order, OrderStatus } from "@/types";
 
 const STATUS_META: Record<OrderStatus, { label: string; tone: PillTone }> = {
   pending_payment: { label: "Menunggu Pembayaran", tone: "warning" },
@@ -47,7 +49,19 @@ function formatDate(value: string): string {
 }
 
 export default function BuyerOrders() {
+  const { profile } = useAuth();
+  const [orders, setOrders] = useState<Order[]>(fallbackOrders);
   const [filter, setFilter] = useState<Filter>("all");
+
+  useEffect(() => {
+    let active = true;
+    fetchBuyerOrders(profile?.id).then((data) => {
+      if (active) setOrders(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id]);
 
   const visibleOrders = useMemo(() => {
     const sorted = [...orders].sort(

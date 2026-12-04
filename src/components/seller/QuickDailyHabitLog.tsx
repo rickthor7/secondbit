@@ -15,6 +15,8 @@ import {
 } from "lucide-react";
 import Swal from "sweetalert2";
 import { formatPrice } from "@/data/mockData";
+import { useAuth } from "@/hooks/useAuth";
+import { saveDailyHabitLog } from "@/services/database";
 
 export interface HabitLogEntry {
   id: string;
@@ -96,6 +98,7 @@ const PRESETS = [
 ];
 
 export default function QuickDailyHabitLog() {
+  const { profile } = useAuth();
   const [streak, setStreak] = useState<number>(() => {
     const saved = localStorage.getItem("secondbit_seller_streak");
     return saved ? Number(saved) : 5;
@@ -163,6 +166,17 @@ export default function QuickDailyHabitLog() {
     };
 
     setLogs((prev) => [newLog, ...prev.filter((l) => l.date !== "Hari Ini")]);
+
+    void saveDailyHabitLog({
+      umkmId: profile?.umkmId || "u1",
+      userId: profile?.id,
+      logDate: new Date().toISOString().slice(0, 10),
+      producedPortions: 35,
+      soldPortions: Math.max(0, 35 - portions),
+      surplusPortions: autoSurplus ? portions : 0,
+      wastePortions: autoSurplus ? 0 : portions,
+      notes: `${selectedTag} — ${newLog.notes}`,
+    });
 
     await Swal.fire({
       icon: "success",

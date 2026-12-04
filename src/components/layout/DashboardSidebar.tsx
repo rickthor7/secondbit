@@ -3,6 +3,7 @@ import type { CSSProperties } from "react";
 import { LogOut, Moon, Sun, PanelLeftClose, ArrowLeft } from "lucide-react";
 import Swal from "sweetalert2";
 import { useTheme } from "@/hooks/useTheme";
+import { useAuth } from "@/hooks/useAuth";
 import logoImg from "@/assets/images/logo.jpg";
 import type { DashboardRoleConfig } from "@/config/dashboardConfig";
 
@@ -22,7 +23,11 @@ export default function DashboardSidebar({
   const location = useLocation();
   const navigate = useNavigate();
   const { theme, toggleTheme } = useTheme();
+  const { profile, signOut } = useAuth();
   const palette = config.sidebar;
+  const displayName = profile?.name || config.user.name;
+  const displayMeta = profile?.email ? `${config.roleLabel} · ${profile.campusArea || "UNESA Ketintang"}` : config.user.meta;
+  const displayAvatar = (displayName.charAt(0) || config.user.avatar).toUpperCase();
 
   const handleNavClick = () => {
     // Tutup otomatis saat di layar smartphone/tablet
@@ -35,7 +40,7 @@ export default function DashboardSidebar({
     const result = await Swal.fire({
       icon: "question",
       title: "Keluar dari akun?",
-      text: `Kamu akan keluar dari ${config.user.name}.`,
+      text: `Kamu akan keluar dari ${displayName}.`,
       showCancelButton: true,
       confirmButtonText: "Ya, keluar",
       cancelButtonText: "Batal",
@@ -45,7 +50,7 @@ export default function DashboardSidebar({
     });
 
     if (result.isConfirmed) {
-      localStorage.removeItem("secondbit-auth");
+      await signOut();
       navigate("/login");
     }
   };
@@ -171,7 +176,7 @@ export default function DashboardSidebar({
             fontWeight: 800,
           }}
         >
-          {config.user.avatar}
+          {displayAvatar}
         </div>
         <div style={{ minWidth: 0 }}>
           <div
@@ -183,7 +188,7 @@ export default function DashboardSidebar({
               textOverflow: "ellipsis",
             }}
           >
-            {config.user.name}
+            {displayName}
           </div>
           <div
             style={{
@@ -194,7 +199,7 @@ export default function DashboardSidebar({
               textOverflow: "ellipsis",
             }}
           >
-            {config.user.meta}
+            {displayMeta}
           </div>
         </div>
       </div>

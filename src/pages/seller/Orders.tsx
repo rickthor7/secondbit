@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ClipboardList, Clock, CheckCircle2, Wallet, ArrowRight } from "lucide-react";
 import Swal from "sweetalert2";
@@ -8,6 +8,8 @@ import Panel from "@/components/dashboard/Panel";
 import DataTable, { type DataColumn } from "@/components/dashboard/DataTable";
 import StatusPill from "@/components/dashboard/StatusPill";
 import { sellerOrders as initialOrders, formatPrice } from "@/data/mockData";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchSellerOrders, updateSellerOrderStatus } from "@/services/database";
 import type { SellerOrder, SellerOrderStatus } from "@/types";
 
 type Filter = "Semua" | SellerOrderStatus;
@@ -15,8 +17,19 @@ type Filter = "Semua" | SellerOrderStatus;
 const FILTERS: Filter[] = ["Semua", "Baru Dibayar", "Siap Pickup", "Selesai", "Dibatalkan"];
 
 export default function SellerOrders() {
+  const { profile } = useAuth();
   const [items, setItems] = useState<SellerOrder[]>(initialOrders);
   const [filter, setFilter] = useState<Filter>("Semua");
+
+  useEffect(() => {
+    let active = true;
+    fetchSellerOrders(profile?.umkmId || "u1").then((data) => {
+      if (active) setItems(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.umkmId]);
 
   const visible = useMemo(
     () => (filter === "Semua" ? items : items.filter((order) => order.status === filter)),
@@ -51,6 +64,7 @@ export default function SellerOrders() {
     setItems((current) =>
       current.map((item) => (item.id === order.id ? { ...item, status: nextStatus } : item))
     );
+    void updateSellerOrderStatus(order.id, nextStatus);
 
     await Swal.fire({
       icon: "success",

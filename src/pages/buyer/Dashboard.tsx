@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ShoppingBag,
@@ -11,9 +12,28 @@ import {
   TrendingUp,
   Leaf,
 } from "lucide-react";
-import { orders, formatPrice, getProductById } from "@/data/mockData";
+import { orders as fallbackOrders, formatPrice, getProductById } from "@/data/mockData";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchBuyerOrders } from "@/services/database";
+import type { Order } from "@/types";
 
 export default function BuyerDashboard() {
+  const { profile } = useAuth();
+  const [orders, setOrders] = useState<Order[]>(fallbackOrders);
+
+  useEffect(() => {
+    let active = true;
+    fetchBuyerOrders(profile?.id).then((data) => {
+      if (active) setOrders(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id]);
+
+  const firstName = profile?.name?.split(" ")[0] || "Ahmad";
+  const avatarInitial = (profile?.name?.charAt(0) || "A").toUpperCase();
+
   const activeOrders = orders.filter((o) => o.status !== "completed" && o.status !== "cancelled");
   const completedOrders = orders.filter((o) => o.status === "completed");
 
@@ -58,10 +78,10 @@ export default function BuyerDashboard() {
                 fontWeight: 700,
               }}
             >
-              A
+              {avatarInitial}
             </div>
             <div>
-              <h1 style={{ fontSize: 20, fontWeight: 700 }}>Halo, Ahmad! 👋</h1>
+              <h1 style={{ fontSize: 20, fontWeight: 700 }}>Halo, {firstName}! 👋</h1>
               <p style={{ fontSize: 13, opacity: 0.8 }}>Mau makan apa hari ini?</p>
             </div>
           </div>

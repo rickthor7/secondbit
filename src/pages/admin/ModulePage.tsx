@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Download, Info, Search, Plus, Filter, MoreHorizontal, Eye, Edit3, Trash2, CheckCircle2, RotateCcw } from "lucide-react";
 import Swal from "sweetalert2";
 import PageHeader from "@/components/dashboard/PageHeader";
@@ -7,9 +7,34 @@ import Panel from "@/components/dashboard/Panel";
 import DataTable, { type DataColumn } from "@/components/dashboard/DataTable";
 import StatusPill from "@/components/dashboard/StatusPill";
 import { adminModules, type AdminModuleKey, type ModuleRow } from "@/data/adminModules";
+import { formatPrice } from "@/data/mockData";
+import {
+  fetchAdminUsers,
+  fetchBuyerOrders,
+  fetchProducts,
+  fetchReviews,
+  fetchSellerSettlements,
+  fetchUMKMList,
+  updateUserRoleAndStatus,
+} from "@/services/database";
+import type { UserRole } from "@/types";
 
 interface AdminModulePageProps {
   moduleKey: AdminModuleKey;
+}
+
+const ROLE_DISPLAY: Record<string, string> = {
+  buyer: "Pembeli",
+  seller: "UMKM",
+  admin: "Admin",
+};
+
+function fmtDate(val: string): string {
+  return new Date(val).toLocaleDateString("id-ID", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
 }
 
 export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
@@ -17,6 +42,124 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
   const [rows, setRows] = useState<ModuleRow[]>(config.rows);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
+
+  useEffect(() => {
+    let active = true;
+    setRows(adminModules[moduleKey].rows);
+    setSearchQuery("");
+    setStatusFilter("all");
+
+    async function loadModuleRows() {
+      if (moduleKey === "users") {
+        const users = await fetchAdminUsers();
+        if (!active) return;
+        setRows(
+          users.map((user) => ({
+            id: user.id,
+            cells: [
+              { text: user.name, sub: user.email, strong: true },
+              { text: ROLE_DISPLAY[user.role] ?? user.role },
+              { text: user.status, tone: user.status === "Aktif" ? "success" : "danger" },
+              { text: fmtDate(user.joinedAt) },
+              { text: String(user.orders) },
+            ],
+          }))
+        );
+      } else if (moduleKey === "umkm") {
+        const umkms = await fetchUMKMList();
+        if (!active) return;
+        setRows(
+          umkms.map((u) => ({
+            id: u.id,
+            cells: [
+              { text: u.name, sub: u.address, strong: true },
+              { text: u.category },
+              { text: `${u.rating} (${u.ratingCount})` },
+              { text: String(u.totalProducts) },
+              { text: u.isOpen ? "Buka" : "Tutup", tone: u.isOpen ? "success" : "neutral" },
+            ],
+          }))
+        );
+      } else if (moduleKey === "products") {
+        const prods = await fetchProducts();
+        if (!active) return;
+        setRows(
+          prods.map((p) => ({
+            id: p.id,
+            cells: [
+              { text: p.name, sub: p.category, strong: true },
+              { text: p.umkmName },
+              { text: formatPrice(p.price) },
+              { text: String(p.stock), tone: p.stock <= 5 ? "warning" : undefined },
+              {
+                text: p.type === "surplus" ? "Surplus" : p.type === "flash-deal" ? "Flash Deal" : "Reguler",
+                tone: p.type === "surplus" ? "success" : p.type === "flash-deal" ? "warning" : "neutral",
+              },
+            ],
+          }))
+        );
+      } else if (moduleKey === "transactions") {
+        const orders = await fetchBuyerOrders();
+        if (!active) return;
+        setRows(
+          orders.map((o) => ({
+            id: o.id,
+            cells: [
+              { text: o.orderNumber, sub: fmtDate(o.createdAt), strong: true },
+              { text: o.umkmName },
+              { text: formatPrice(o.totalPrice) },
+              { text: o.paymentMethod },
+              {
+                text: o.status === "completed" ? "Selesai" : o.status === "ready_for_pickup" ? "Siap Pickup" : o.status,
+                tone: o.status === "completed" || o.status === "ready_for_pickup" ? "success" : o.status === "cancelled" ? "danger" : "info",
+              },
+            ],
+          }))
+        );
+      } else if (moduleKey === "settlements") {
+        const settlements = await fetchSellerSettlements();
+        if (!active) return;
+        setRows(
+          settlements.map((s) => ({
+            id: s.id,
+            cells: [
+              { text: s.id, strong: true },
+              { text: fmtDate(s.date) },
+              { text: s.method },
+              { text: formatPrice(s.amount) },
+              {
+                text: s.status,
+                tone: s.status === "Dicairkan" ? "success" : s.status === "Diproses" ? "info" : "warning",
+              },
+            ],
+          }))
+        );
+      } else if (moduleKey === "reviews") {
+        const [revs, prods] = await Promise.all([fetchReviews(), fetchProducts()]);
+        if (!active) return;
+        setRows(
+          revs.map((rev) => {
+            const prod = prods.find((p) => p.id === rev.productId);
+            return {
+              id: rev.id,
+              cells: [
+                { text: rev.userName, strong: true },
+                { text: prod?.name ?? "—", sub: prod?.umkmName },
+                { text: `${"★".repeat(rev.rating)}${"☆".repeat(5 - rev.rating)}` },
+                { text: rev.comment.length > 64 ? `${rev.comment.slice(0, 61)}...` : rev.comment },
+                { text: fmtDate(rev.createdAt) },
+              ],
+            };
+          })
+        );
+      }
+    }
+
+    void loadModuleRows();
+    return () => {
+      active = false;
+    };
+  }, [moduleKey]);
 
   // Filter rows by search and status
   const filteredRows = rows.filter((row) => {
@@ -96,6 +239,81 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
   const handleRowAction = (row: ModuleRow) => {
     const title = row.cells[0]?.text || "Detail Baris";
     const sub = row.cells[0]?.sub || "";
+
+    if (moduleKey === "users") {
+      const currentRoleLabel = row.cells[1]?.text || "Pembeli";
+      const currentRole: UserRole =
+        currentRoleLabel === "Admin" ? "admin" : currentRoleLabel === "UMKM" ? "seller" : "buyer";
+      const currentStatus = row.cells[2]?.text === "Ditangguhkan" ? "Ditangguhkan" : "Aktif";
+
+      Swal.fire({
+        title: `Kelola Akun: ${title}`,
+        html: `
+          <div style="text-align: left; font-size: 13.5px; display: flex; flex-direction: column; gap: 10px;">
+            <p style="color: var(--muted); margin: 0;">${sub}</p>
+            <label><strong>Role Pengguna:</strong></label>
+            <select id="swal-user-role" class="swal2-input" style="margin: 0; width: 100%; height: 40px;">
+              <option value="buyer" ${currentRole === "buyer" ? "selected" : ""}>Pembeli (Buyer)</option>
+              <option value="seller" ${currentRole === "seller" ? "selected" : ""}>Mitra UMKM (Seller)</option>
+              <option value="admin" ${currentRole === "admin" ? "selected" : ""}>Administrator (Admin)</option>
+            </select>
+            <label><strong>Status Akun:</strong></label>
+            <select id="swal-user-status" class="swal2-input" style="margin: 0; width: 100%; height: 40px;">
+              <option value="Aktif" ${currentStatus === "Aktif" ? "selected" : ""}>Aktif</option>
+              <option value="Ditangguhkan" ${currentStatus === "Ditangguhkan" ? "selected" : ""}>Ditangguhkan</option>
+            </select>
+          </div>
+        `,
+        showCancelButton: true,
+        confirmButtonText: "Simpan Role & Status",
+        cancelButtonText: "Batal",
+        confirmButtonColor: "var(--primary)",
+        preConfirm: () => {
+          const roleEl = document.getElementById("swal-user-role") as HTMLSelectElement | null;
+          const statusEl = document.getElementById("swal-user-status") as HTMLSelectElement | null;
+          return {
+            role: (roleEl?.value as UserRole) || currentRole,
+            status: (statusEl?.value as "Aktif" | "Ditangguhkan") || currentStatus,
+          };
+        },
+      }).then(async (res) => {
+        if (!res.isConfirmed || !res.value) return;
+        const { role: nextRole, status: nextStatus } = res.value;
+        const updateRes = await updateUserRoleAndStatus(row.id, { role: nextRole, status: nextStatus });
+
+        if (!updateRes.ok) {
+          Swal.fire({
+            icon: "error",
+            title: "Gagal Memperbarui",
+            text: updateRes.error || "Terjadi kesalahan saat menyimpan ke Supabase.",
+            confirmButtonColor: "var(--primary)",
+          });
+          return;
+        }
+
+        setRows((prev) =>
+          prev.map((r) => {
+            if (r.id !== row.id) return r;
+            const updatedCells = [...r.cells];
+            updatedCells[1] = { text: ROLE_DISPLAY[nextRole] ?? nextRole };
+            updatedCells[2] = {
+              text: nextStatus,
+              tone: nextStatus === "Aktif" ? "success" : "danger",
+            };
+            return { ...r, cells: updatedCells };
+          })
+        );
+
+        Swal.fire({
+          icon: "success",
+          title: "Role & Status Diperbarui!",
+          text: `${title} kini memiliki role ${ROLE_DISPLAY[nextRole]} (${nextStatus}).`,
+          timer: 1800,
+          confirmButtonColor: "var(--primary)",
+        });
+      });
+      return;
+    }
 
     Swal.fire({
       title: `${title}`,

@@ -12,6 +12,7 @@ import {
   Moon,
 } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
+import { getRoleHomePath, useAuth } from "@/hooks/useAuth";
 import logoImg from "@/assets/images/logo.jpg";
 import { showSecondBitIntroModal } from "@/utils/showSecondBitIntroModal";
 
@@ -61,20 +62,8 @@ export default function Navbar() {
     return () => clearTimeout(timer);
   }, []);
 
-  const [auth, setAuth] = useState<{ role?: string; name?: string; isLoggedIn?: boolean } | null>(null);
-
-  useEffect(() => {
-    try {
-      const stored = localStorage.getItem("secondbit-auth");
-      if (stored) {
-        setAuth(JSON.parse(stored));
-      } else {
-        setAuth(null);
-      }
-    } catch {
-      setAuth(null);
-    }
-  }, [location]);
+  const { isAuthenticated, role, profile } = useAuth();
+  const auth = isAuthenticated && profile ? { role: role ?? undefined, name: profile.name, isLoggedIn: true } : null;
 
   useEffect(() => {
     setIsMobileMenuOpen(false);
@@ -477,7 +466,7 @@ export default function Navbar() {
               </Link>
               {auth?.isLoggedIn ? (
                 <Link
-                  to={auth.role === "seller" ? "/seller" : auth.role === "admin" ? "/admin" : "/buyer"}
+                  to={getRoleHomePath(role || "buyer")}
                   className="btn btn-primary btn-sm desktop-only"
                   style={{ gap: 6 }}
                 >

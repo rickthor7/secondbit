@@ -1,11 +1,13 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff, User, Store, Phone, Sparkles, CheckCircle2 } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, User, Store, Phone, Sparkles } from "lucide-react";
 import Swal from "sweetalert2";
 import logoImg from "@/assets/images/logo.jpg";
+import { useAuth } from "@/hooks/useAuth";
 
 export default function Register() {
   const navigate = useNavigate();
+  const { signUp } = useAuth();
   const [name, setName] = useState("");
   const [shopName, setShopName] = useState("");
   const [phone, setPhone] = useState("");
@@ -13,18 +15,47 @@ export default function Register() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [role, setRole] = useState<"buyer" | "seller">("buyer");
+  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    setLoading(true);
 
-    localStorage.setItem(
-      "secondbit-auth",
-      JSON.stringify({
-        role,
-        name: role === "seller" ? shopName || name : name,
-        email,
-      })
-    );
+    const result = await signUp({
+      email,
+      password,
+      name,
+      role,
+      phone,
+      shopName,
+    });
+
+    setLoading(false);
+
+    if (result.error) {
+      Swal.fire({
+        icon: "error",
+        title: "Registrasi Gagal",
+        text: result.error,
+        confirmButtonColor: "#EE4D2D",
+      });
+      return;
+    }
+
+    if (result.requiresEmailVerification) {
+      Swal.fire({
+        icon: "info",
+        title: "Verifikasi Email Diperlukan",
+        html: `<div style="font-size:13.5px; line-height:1.6; color:#475569;">
+          Kami telah mengirimkan tautan konfirmasi ke <b>${email}</b>.<br/>
+          Silakan cek inbox/spam Anda lalu masuk kembali melalui halaman Login.
+        </div>`,
+        confirmButtonColor: "#EE4D2D",
+      }).then(() => {
+        navigate("/login");
+      });
+      return;
+    }
 
     Swal.fire({
       icon: "success",
@@ -329,8 +360,8 @@ export default function Register() {
             </div>
           </div>
 
-          <button className="btn btn-primary btn-lg" type="submit" style={{ width: "100%" }}>
-            Daftar Sekarang
+          <button className="btn btn-primary btn-lg" type="submit" disabled={loading} style={{ width: "100%" }}>
+            {loading ? "Mendaftarkan Akun..." : "Daftar Sekarang"}
           </button>
         </form>
 

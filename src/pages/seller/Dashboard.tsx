@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Package,
@@ -12,13 +13,35 @@ import {
   Leaf,
   ShieldCheck,
 } from "lucide-react";
-import { formatPrice, sellerOrders, sellerSalesHistory } from "@/data/mockData";
+import { formatPrice, sellerOrders as fallbackSellerOrders, sellerSalesHistory, umkmList } from "@/data/mockData";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchSellerOrders, fetchSellerUMKM } from "@/services/database";
+import type { SellerOrder, UMKM } from "@/types";
 import QuickDailyHabitLog from "@/components/seller/QuickDailyHabitLog";
 import AISalesInsight from "@/components/seller/AISalesInsight";
 import RevenueTrendChart from "@/components/seller/RevenueTrendChart";
 import StatusPill from "@/components/dashboard/StatusPill";
 
 export default function SellerDashboard() {
+  const { profile } = useAuth();
+  const [umkm, setUmkm] = useState<UMKM>(umkmList[0]);
+  const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>(fallbackSellerOrders);
+
+  useEffect(() => {
+    let active = true;
+    const targetUmkmId = profile?.umkmId || "u1";
+    fetchSellerUMKM(profile?.id, targetUmkmId).then((shop) => {
+      if (!active) return;
+      setUmkm(shop);
+      fetchSellerOrders(shop.id).then((orders) => {
+        if (active) setSellerOrders(orders);
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.umkmId]);
+
   const pendingOrders = sellerOrders.filter(
     (order) => order.status === "Baru Dibayar" || order.status === "Siap Pickup"
   );
@@ -51,12 +74,12 @@ export default function SellerDashboard() {
               🏪
             </div>
             <div>
-              <h1 style={{ fontSize: 20, fontWeight: 700 }}>Warung Bu Siti</h1>
+              <h1 style={{ fontSize: 20, fontWeight: 700 }}>{umkm.name || profile?.shopName || "Warung Bu Siti"}</h1>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, opacity: 0.8 }}>
-                <span className="badge badge-mvp" style={{ fontSize: 10 }}>Mitra MVP</span>
+                <span className="badge badge-mvp" style={{ fontSize: 10 }}>{umkm.isMVP ? "Mitra MVP" : "Mitra UMKM"}</span>
                 <span>•</span>
                 <Star size={12} fill="#FFD700" stroke="#FFD700" />
-                <span>4.8 (324 ulasan)</span>
+                <span>{umkm.rating} ({umkm.ratingCount} ulasan)</span>
               </div>
             </div>
           </div>

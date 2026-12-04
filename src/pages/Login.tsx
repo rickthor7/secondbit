@@ -1,8 +1,9 @@
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff, ShoppingBag, Store, ShieldCheck, CheckCircle2, ArrowRight } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Mail, Lock, Eye, EyeOff, ShoppingBag, Store, ShieldCheck, CheckCircle2, ArrowRight, Database } from "lucide-react";
 import Swal from "sweetalert2";
 import logoImg from "@/assets/images/logo.jpg";
+import { getRoleHomePath, useAuth } from "@/hooks/useAuth";
 
 type RoleType = "buyer" | "seller" | "admin";
 
@@ -52,6 +53,8 @@ const ROLES: RoleOption[] = [
 
 export default function Login() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const { signIn, isSupabaseReady } = useAuth();
   const [role, setRole] = useState<RoleType>("buyer");
   const [email, setEmail] = useState("buyer@secondbit.com");
   const [password, setPassword] = useState("buyer123");
@@ -74,39 +77,43 @@ export default function Login() {
     setPassword(activeRoleConfig.demoPass);
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
-    // Save auth session
-    localStorage.setItem(
-      "secondbit-auth",
-      JSON.stringify({
-        email: email || activeRoleConfig.demoEmail,
-        role: role,
-        name:
-          role === "buyer"
-            ? "Ahmad Rizky"
-            : role === "seller"
-            ? "Warung Bu Siti (Mitra)"
-            : "Super Admin SecondBit",
-        isLoggedIn: true,
-        loginAt: new Date().toISOString(),
-      })
-    );
+    const result = await signIn(email, password, role);
+    setLoading(false);
+
+    if (result.error || !result.profile) {
+      Swal.fire({
+        icon: "error",
+        title: "Login Gagal",
+        text: result.error || "Email atau password tidak sesuai.",
+        confirmButtonColor: "#EE4D2D",
+      });
+      return;
+    }
+
+    const actualRole = result.profile.role;
+    const roleLabel = ROLES.find((r) => r.value === actualRole)?.label || actualRole;
+    const fromPath = (location.state as { from?: string } | null)?.from;
+    const targetPath =
+      fromPath && fromPath.startsWith(`/${actualRole}`)
+        ? fromPath
+        : getRoleHomePath(actualRole);
 
     Swal.fire({
       icon: "success",
       title: "Login Berhasil!",
       html: `<div style="font-size: 15px; color: var(--muted); margin-top: 6px;">
-        Selamat datang kembali di <b>SecondBit</b> sebagai <b>${activeRoleConfig.label}</b>.<br/>
+        Selamat datang kembali, <b>${result.profile.name}</b> (${roleLabel}).<br/>
         Mengarahkan ke Dashboard...
       </div>`,
       confirmButtonColor: "#EE4D2D",
-      timer: 1400,
+      timer: 1200,
       showConfirmButton: false,
     }).then(() => {
-      navigate(activeRoleConfig.targetPath);
+      navigate(targetPath, { replace: true });
     });
   };
 
@@ -146,6 +153,27 @@ export default function Login() {
           <p style={{ fontSize: 13.5, color: "var(--muted)", marginTop: 4 }}>
             Pilih role akun kamu untuk masuk ke dashboard yang sesuai
           </p>
+          <div
+            style={{
+              display: "inline-flex",
+              alignItems: "center",
+              gap: 6,
+              marginTop: 10,
+              padding: "4px 10px",
+              borderRadius: "var(--radius-full)",
+              fontSize: 11,
+              fontWeight: 600,
+              backgroundColor: isSupabaseReady ? "rgba(38, 170, 108, 0.12)" : "rgba(245, 158, 11, 0.12)",
+              color: isSupabaseReady ? "var(--success)" : "#D97706",
+            }}
+          >
+            <Database size={12} />
+            <span>
+              {isSupabaseReady
+                ? "Terhubung ke Supabase Auth & Database"
+                : "Mode Demo Lokal (.env Supabase belum diisi)"}
+            </span>
+          </div>
         </div>
 
         {/* Role Selector Tabs */}

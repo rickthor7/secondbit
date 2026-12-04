@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Users,
@@ -27,6 +27,14 @@ import {
 } from "lucide-react";
 import Swal from "sweetalert2";
 import { formatPrice } from "@/data/mockData";
+import {
+  fetchActivityLogs,
+  fetchPendingUMKMApplications,
+  fetchPlatformFee,
+  fetchUMKMList,
+  resolveUMKMApplication,
+  updatePlatformFee,
+} from "@/services/database";
 
 type TimeRange = "today" | "7d" | "30d" | "month";
 type ChartMetric = "gmv" | "revenue" | "rescue";
@@ -110,6 +118,25 @@ export default function AdminDashboard() {
   const [activityFilter, setActivityFilter] = useState<string>("all");
   const [isRefreshingFeed, setIsRefreshingFeed] = useState<boolean>(false);
   const [activeHoverBar, setActiveHoverBar] = useState<number | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      fetchPendingUMKMApplications(),
+      fetchActivityLogs(),
+      fetchPlatformFee(),
+      fetchUMKMList(),
+    ]).then(([apps, logs, fee, umkms]) => {
+      if (!active) return;
+      if (apps.length > 0) setPendingUmkmList(apps);
+      if (logs.length > 0) setActivities(logs);
+      setPlatformFee(fee);
+      if (umkms.length > 0) setTotalUmkmCount(umkms.length);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Time-range dependent metrics
   const getMetrics = () => {
@@ -195,6 +222,7 @@ export default function AdminDashboard() {
       if (res.isConfirmed) {
         setPendingUmkmList((prev) => prev.filter((u) => u.id !== item.id));
         setTotalUmkmCount((prev) => prev + 1);
+        void resolveUMKMApplication(item.id, "approved", item.name);
 
         // Add to activity
         const newAct: ActivityEvent = {
@@ -235,6 +263,7 @@ export default function AdminDashboard() {
     }).then((res) => {
       if (res.isConfirmed) {
         setPendingUmkmList((prev) => prev.filter((u) => u.id !== item.id));
+        void resolveUMKMApplication(item.id, "rejected", item.name);
         Swal.fire({
           icon: "info",
           title: "Pengajuan Ditolak",
@@ -304,6 +333,7 @@ export default function AdminDashboard() {
       if (res.isConfirmed) {
         const newFee = Number(res.value);
         setPlatformFee(newFee);
+        void updatePlatformFee(newFee);
         Swal.fire({
           icon: "success",
           title: `Komisi Diubah ke ${newFee}%`,

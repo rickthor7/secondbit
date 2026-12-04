@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Wallet, ArrowDownToLine, Clock, CheckCircle2, CreditCard, Info } from "lucide-react";
 import Swal from "sweetalert2";
@@ -8,6 +8,8 @@ import Panel from "@/components/dashboard/Panel";
 import DataTable, { type DataColumn } from "@/components/dashboard/DataTable";
 import StatusPill from "@/components/dashboard/StatusPill";
 import { settlementHistory as initialSettlements, formatPrice } from "@/data/mockData";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchSellerSettlements } from "@/services/database";
 import type { Settlement } from "@/types";
 
 function formatDate(value: string): string {
@@ -49,8 +51,19 @@ const columns: DataColumn<Settlement>[] = [
 ];
 
 export default function SellerBalance() {
+  const { profile } = useAuth();
   const [balance, setBalance] = useState(1250000);
   const [settlements, setSettlements] = useState<Settlement[]>(initialSettlements);
+
+  useEffect(() => {
+    let active = true;
+    fetchSellerSettlements(profile?.umkmId || "u1").then((data) => {
+      if (active) setSettlements(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.umkmId]);
 
   const withdrawn = settlements
     .filter((item) => item.status === "Dicairkan")
