@@ -7,9 +7,9 @@ import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import DataTable, { type DataColumn } from "@/components/dashboard/DataTable";
 import StatusPill from "@/components/dashboard/StatusPill";
-import { sellerOrders as initialOrders, formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
-import { fetchSellerOrders, updateSellerOrderStatus } from "@/services/database";
+import { fetchSellerOrders, fetchSellerUMKM, updateSellerOrderStatus } from "@/services/database";
 import type { SellerOrder, SellerOrderStatus } from "@/types";
 
 type Filter = "Semua" | SellerOrderStatus;
@@ -18,18 +18,21 @@ const FILTERS: Filter[] = ["Semua", "Baru Dibayar", "Siap Pickup", "Selesai", "D
 
 export default function SellerOrders() {
   const { profile } = useAuth();
-  const [items, setItems] = useState<SellerOrder[]>(initialOrders);
+  const [items, setItems] = useState<SellerOrder[]>([]);
   const [filter, setFilter] = useState<Filter>("Semua");
 
   useEffect(() => {
     let active = true;
-    fetchSellerOrders(profile?.umkmId || "u1").then((data) => {
-      if (active) setItems(data);
+    fetchSellerUMKM(profile?.id, profile?.umkmId).then((shop) => {
+      if (!active || !shop) return;
+      fetchSellerOrders(shop.id).then((data) => {
+        if (active) setItems(data);
+      });
     });
     return () => {
       active = false;
     };
-  }, [profile?.umkmId]);
+  }, [profile?.id, profile?.umkmId]);
 
   const visible = useMemo(
     () => (filter === "Semua" ? items : items.filter((order) => order.status === filter)),

@@ -1,11 +1,25 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Gift, Clock, Wallet, Copy, ArrowRight } from "lucide-react";
 import Swal from "sweetalert2";
 import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
-import { vouchers, formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
+import { fetchVouchers } from "@/services/database";
+import type { Voucher } from "@/types";
 
 export default function BuyerVouchers() {
+  const [vouchers, setVouchers] = useState<Voucher[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchVouchers().then((data) => {
+      if (active) setVouchers(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const copyCode = async (code: string) => {
     try {
       await navigator.clipboard.writeText(code);

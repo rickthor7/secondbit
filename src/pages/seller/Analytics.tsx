@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { DollarSign, ShoppingBag, Package, TrendingUp, ArrowRight } from "lucide-react";
 import PageHeader from "@/components/dashboard/PageHeader";
@@ -6,11 +7,9 @@ import Panel from "@/components/dashboard/Panel";
 import DataTable, { type DataColumn } from "@/components/dashboard/DataTable";
 import AISalesInsight from "@/components/seller/AISalesInsight";
 import RevenueTrendChart from "@/components/seller/RevenueTrendChart";
-import {
-  sellerWeeklySales,
-  sellerSalesHistory,
-  formatPrice,
-} from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchSellerSalesAnalytics, fetchSellerUMKM } from "@/services/database";
 import type { DailySalesPoint } from "@/types";
 
 type SalesRow = DailySalesPoint & { id: string };
@@ -49,12 +48,32 @@ const columns: DataColumn<SalesRow>[] = [
 ];
 
 export default function SellerAnalytics() {
-  const revenue = sellerWeeklySales.reduce((sum, day) => sum + day.revenue, 0);
-  const orderCount = sellerWeeklySales.reduce((sum, day) => sum + day.orders, 0);
-  const portions = sellerWeeklySales.reduce((sum, day) => sum + day.portions, 0);
-  const average = Math.round(revenue / sellerWeeklySales.length);
+  const { profile } = useAuth();
+  const [umkmId, setUmkmId] = useState<string>("");
+  const [weeklySales, setWeeklySales] = useState<DailySalesPoint[]>([]);
+  const [salesHistory, setSalesHistory] = useState<DailySalesPoint[]>([]);
 
-  const rows: SalesRow[] = sellerWeeklySales.map((day) => ({ ...day, id: day.date }));
+  useEffect(() => {
+    let active = true;
+    fetchSellerUMKM(profile?.id, profile?.umkmId).then(async (shop) => {
+      if (!active || !shop) return;
+      setUmkmId(shop.id);
+      const analytics = await fetchSellerSalesAnalytics(shop.id);
+      if (!active) return;
+      setWeeklySales(analytics.weekly7d);
+      setSalesHistory(analytics.history30d);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.umkmId]);
+
+  const revenue = weeklySales.reduce((sum, day) => sum + day.revenue, 0);
+  const orderCount = weeklySales.reduce((sum, day) => sum + day.orders, 0);
+  const portions = weeklySales.reduce((sum, day) => sum + day.portions, 0);
+  const average = weeklySales.length ? Math.round(revenue / weeklySales.length) : 0;
+
+  const rows: SalesRow[] = weeklySales.map((day) => ({ ...day, id: day.date }));
 
   return (
     <main style={{ minHeight: "80vh", backgroundColor: "var(--surface)", paddingBottom: 40 }}>
@@ -85,11 +104,11 @@ export default function SellerAnalytics() {
         </div>
 
         <div style={{ marginBottom: 20 }}>
-          <RevenueTrendChart data={sellerSalesHistory} />
+          <RevenueTrendChart data={salesHistory} />
         </div>
 
         <div style={{ marginBottom: 20 }}>
-          <AISalesInsight umkmId="u1" defaultExpanded />
+          {umkmId && <AISalesInsight umkmId={umkmId} defaultExpanded />}
         </div>
 
         <Panel

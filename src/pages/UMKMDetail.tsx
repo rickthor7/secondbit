@@ -1,14 +1,47 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useParams, Link } from "react-router-dom";
 import { Star, MapPin, Clock, Award, ChevronLeft, Navigation, Leaf, Zap, Flag } from "lucide-react";
-import { getUMKMBySlug, getProductsByUMKM } from "@/data/mockData";
+import { fetchProductsByUMKM, fetchUMKMBySlug } from "@/services/database";
 import { showReportUMKMModal } from "@/utils/showReportUMKMModal";
 import ProductCard from "@/components/shared/ProductCard";
+import type { Product, UMKM } from "@/types";
 
 export default function UMKMDetail() {
   const { slug } = useParams<{ slug: string }>();
-  const umkm = getUMKMBySlug(slug || "");
+  const [umkm, setUmkm] = useState<UMKM | null>(null);
+  const [allProducts, setAllProducts] = useState<Product[]>([]);
+  const [loading, setLoading] = useState(true);
   const [selectedTab, setSelectedTab] = useState<"all" | "surplus" | "flash" | "normal">("all");
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    fetchUMKMBySlug(slug || "").then((found) => {
+      if (!active) return;
+      setUmkm(found);
+      if (found) {
+        fetchProductsByUMKM(found.id).then((prods) => {
+          if (active) {
+            setAllProducts(prods);
+            setLoading(false);
+          }
+        });
+      } else {
+        setLoading(false);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [slug]);
+
+  if (loading) {
+    return (
+      <div className="container" style={{ padding: "80px 16px", textAlign: "center", color: "var(--muted)" }}>
+        Memuat detail UMKM...
+      </div>
+    );
+  }
 
   if (!umkm) {
     return (
@@ -22,7 +55,6 @@ export default function UMKMDetail() {
     );
   }
 
-  const allProducts = getProductsByUMKM(umkm.id);
   const products = allProducts.filter((p) => {
     if (selectedTab === "surplus") return p.type === "surplus";
     if (selectedTab === "flash") return p.type === "flash-deal";

@@ -1,10 +1,13 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Star, MessageSquare, Clock, ArrowRight } from "lucide-react";
 import Swal from "sweetalert2";
 import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
-import { orders, reviews, getProductById } from "@/data/mockData";
+import { useAuth } from "@/hooks/useAuth";
+import { createReview, fetchBuyerOrders, fetchProducts, fetchReviews } from "@/services/database";
+import type { Order, Product, Review } from "@/types";
 
 function Stars({ value, size = 14 }: { value: number; size?: number }) {
   return (
@@ -30,7 +33,32 @@ function formatDate(value: string): string {
 }
 
 export default function BuyerReviews() {
-  const myReviews = reviews.filter((review) => review.userId === "buyer1");
+  const { profile } = useAuth();
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [allReviews, setAllReviews] = useState<Review[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchReviews().then((data) => {
+      if (active) setAllReviews(data);
+    });
+    fetchProducts().then((prods) => {
+      if (active) setProducts(prods);
+    });
+    if (profile?.id) {
+      fetchBuyerOrders(profile.id).then((data) => {
+        if (active) setOrders(data);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [profile?.id]);
+
+  const myReviews = profile?.id
+    ? allReviews.filter((review) => review.userId === profile.id)
+    : [];
   const reviewedProductIds = new Set(myReviews.map((review) => review.productId));
 
   const pendingOrders = orders.filter(
@@ -44,7 +72,7 @@ export default function BuyerReviews() {
       ? 0
       : myReviews.reduce((sum, review) => sum + review.rating, 0) / myReviews.length;
 
-  const writeReview = async (orderNumber: string, productName: string) => {
+  const writeReview = async (orderNumber: string, productId: string, productName: string) => {
     const result = await Swal.fire({
       title: "Tulis Ulasan",
       html: `
@@ -66,21 +94,47 @@ export default function BuyerReviews() {
       cancelButtonColor: "#757575",
       reverseButtons: true,
       preConfirm: () => {
-        const rating = (document.getElementById("rating") as HTMLSelectElement | null)?.value;
+        const rating = Number((document.getElementById("rating") as HTMLSelectElement | null)?.value || 5);
         const comment = (document.getElementById("comment") as HTMLTextAreaElement | null)?.value;
         if (!comment?.trim()) {
           Swal.showValidationMessage("Ulasan tidak boleh kosong");
           return false;
         }
-        return { rating, comment };
+        return { rating, comment: comment.trim() };
       },
     });
 
-    if (result.isConfirmed) {
+    if (result.isConfirmed && result.value && profile?.id) {
+      const { rating, comment } = result.value as { rating: number; comment: string };
+      const res = await createReview({
+        userId: profile.id,
+        userName: profile.name,
+        rating,
+        comment,
+        productId: productId || undefined,
+      });
+
+      if (res.ok) {
+        setAllReviews((prev) => [
+          {
+            id: `rev-${Date.now()}`,
+            userId: profile.id,
+            userName: profile.name,
+            rating,
+            comment,
+            createdAt: new Date().toISOString(),
+            productId,
+          },
+          ...prev,
+        ]);
+      }
+
       await Swal.fire({
-        icon: "success",
-        title: "Ulasan terkirim",
-        text: `Terima kasih! Ulasan untuk ${orderNumber} sudah kami terima.`,
+        icon: res.ok ? "success" : "error",
+        title: res.ok ? "Ulasan terkirim" : "Gagal mengirim ulasan",
+        text: res.ok
+          ? `Terima kasih! Ulasan untuk ${orderNumber} sudah tersimpan.`
+          : res.error || "Terjadi kesalahan.",
         confirmButtonColor: "#EE4D2D",
       });
     }
@@ -129,7 +183,7 @@ export default function BuyerReviews() {
             ) : (
               <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
                 {myReviews.map((review) => {
-                  const product = review.productId ? getProductById(review.productId) : undefined;
+                  const product = review.productId ? products.find((p) => p.id === review.productId) : undefined;
                   return (
                     <div
                       key={review.id}
@@ -213,7 +267,7 @@ export default function BuyerReviews() {
                       <button
                         type="button"
                         onClick={() =>
-                          writeReview(order.orderNumber, product?.productName ?? "Produk")
+                          writeReview(order.orderNumber, product?.productId ?? "", product?.productName ?? "Produk")
                         }
                         style={{
                           display: "inline-flex",

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   TrendingUp,
@@ -14,7 +14,8 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import DataTable, { type DataColumn } from "@/components/dashboard/DataTable";
-import { umkmList, formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
+import { fetchUMKMList } from "@/services/database";
 import type { UMKM } from "@/types";
 
 const PLATFORM_WEEKLY = [
@@ -34,8 +35,6 @@ const CATEGORY_BREAKDOWN = [
   { label: "Jajanan", share: 12, color: "var(--success)" },
   { label: "Sate & Bakar", share: 7, color: "#9C6ADE" },
 ];
-
-const topUmkm = [...umkmList].sort((a, b) => b.totalSold - a.totalSold).slice(0, 5);
 
 const umkmColumns: DataColumn<UMKM>[] = [
   {
@@ -64,10 +63,23 @@ const umkmColumns: DataColumn<UMKM>[] = [
 ];
 
 export default function AdminReports() {
+  const [umkmList, setUmkmList] = useState<UMKM[]>([]);
   const max = Math.max(...PLATFORM_WEEKLY.map((day) => day.value));
   const weekTotal = PLATFORM_WEEKLY.reduce((sum, day) => sum + day.value, 0);
 
   const [activeHoverBar, setActiveHoverBar] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    fetchUMKMList().then((data) => {
+      if (active) setUmkmList(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const topUmkm = [...umkmList].sort((a, b) => b.totalSold - a.totalSold).slice(0, 5);
 
   const generatePdfReport = () => {
     const printIframe = document.createElement("iframe");

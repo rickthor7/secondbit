@@ -1,102 +1,8 @@
 import Swal from "sweetalert2";
+import { supabase } from "@/lib/supabase";
+import { createUMKMReport, type UMKMReportRecord } from "@/services/database";
 
-export interface UMKMReportData {
-  id: string;
-  createdAt: string;
-  reporterName: string;
-  reporterRole: string;
-  umkmName: string;
-  umkmId?: string;
-  orderNumber?: string;
-  category: string;
-  description: string;
-  hasPhotoProof: boolean;
-  photoProofUrl?: string;
-  requestRefund: boolean;
-  status: "Perlu Investigasi" | "Dalam Mediasi" | "Selesai - Refund" | "Sanksi Diberikan" | "Ditolak";
-  resolutionNote?: string;
-}
-
-export const INITIAL_MOCK_REPORTS: UMKMReportData[] = [
-  {
-    id: "REP-2026-001",
-    createdAt: "Hari ini, 15:42 WIB",
-    reporterName: "Dimas Anggara (Mahasiswa FEB UNESA)",
-    reporterRole: "Pembeli",
-    umkmName: "Warung Bu Siti",
-    umkmId: "u1",
-    orderNumber: "SB-20260922-001",
-    category: "Kualitas Makanan (Asam / Basi)",
-    description: "Sayur lodeh terasa asam dan kuahnya agak berlendir saat dibuka di kos. Diduga sudah melewati holding time 4 jam.",
-    hasPhotoProof: true,
-    photoProofUrl: "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300",
-    requestRefund: true,
-    status: "Perlu Investigasi",
-  },
-  {
-    id: "REP-2026-002",
-    createdAt: "Kemarin, 19:10 WIB",
-    reporterName: "Siti Nurhaliza (Mahasiswa FBS UNESA)",
-    reporterRole: "Pembeli",
-    umkmName: "Ayam Geprek Sambal Korek",
-    umkmId: "u3",
-    orderNumber: "SB-20260921-042",
-    category: "Toko Tutup Saat Jam Pickup",
-    description: "Datang ke lokasi jam 18.30 (sesuai jam pickup 18.00-19.00), tapi toko sudah tutup dan rolling door digembok. Penjual tidak angkat telepon.",
-    hasPhotoProof: true,
-    photoProofUrl: "https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=300",
-    requestRefund: true,
-    status: "Dalam Mediasi",
-  },
-  {
-    id: "REP-2026-003",
-    createdAt: "2 hari lalu, 17:05 WIB",
-    reporterName: "Budi Santoso",
-    reporterRole: "Pembeli",
-    umkmName: "Nasi Bebek Madura Barokah",
-    umkmId: "u5",
-    orderNumber: "SB-20260920-019",
-    category: "Porsi / Menu Tidak Sesuai",
-    description: "Di foto surplus tertera bebek goreng paha utuh + nasi, tetapi yang diberikan hanya potongan leher dan tulang saja.",
-    hasPhotoProof: true,
-    photoProofUrl: "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=300",
-    requestRefund: true,
-    status: "Selesai - Refund",
-    resolutionNote: "Refund 100% Rp 12.000 telah dikembalikan ke saldo pembeli. UMKM diberikan Surat Peringatan (SP-1).",
-  },
-  {
-    id: "REP-2026-004",
-    createdAt: "4 hari lalu, 16:30 WIB",
-    reporterName: "Rian Pratama (Mahasiswa FT UNESA)",
-    reporterRole: "Pembeli",
-    umkmName: "Depot Pangsit Mie Gajah Mada",
-    umkmId: "u2",
-    orderNumber: "SB-20260918-088",
-    category: "Pelanggaran SOP Kebersihan",
-    description: "Penjual tidak menggunakan sarung tangan / penjepit saat membungkus porsi surplus dan wadah tidak tersegel.",
-    hasPhotoProof: false,
-    requestRefund: false,
-    status: "Sanksi Diberikan",
-    resolutionNote: "Teguran pembinaan SOP higienitas telah disampaikan. Toko wajib setor foto checklist 3T selama 7 hari berturut-turut.",
-  },
-];
-
-export function getStoredReports(): UMKMReportData[] {
-  const saved = localStorage.getItem("secondbit_umkm_reports");
-  if (!saved) {
-    localStorage.setItem("secondbit_umkm_reports", JSON.stringify(INITIAL_MOCK_REPORTS));
-    return INITIAL_MOCK_REPORTS;
-  }
-  try {
-    return JSON.parse(saved);
-  } catch {
-    return INITIAL_MOCK_REPORTS;
-  }
-}
-
-export function saveReports(reports: UMKMReportData[]) {
-  localStorage.setItem("secondbit_umkm_reports", JSON.stringify(reports));
-}
+export type UMKMReportData = UMKMReportRecord;
 
 interface OpenReportModalOptions {
   umkmName: string;
@@ -157,7 +63,7 @@ export async function showReportUMKMModal({
       <div style="text-align: left; margin-bottom: 12px; background:#F8FAFC; border:1px dashed #CBD5E1; padding:10px; border-radius:8px;">
         <label style="display:flex; align-items:center; gap:8px; font-size:12.5px; font-weight:600; cursor:pointer;">
           <input type="checkbox" id="report-photo" checked style="width:16px; height:16px; accent-color:#EF4444;" />
-          <span>Lampirkan Bukti Foto Makanan / Lokasi (Rekomendasi Cepat Lolos)</span>
+          <span>Sertakan Lampiran Bukti Dokumentasi</span>
         </label>
       </div>
 
@@ -187,13 +93,7 @@ export async function showReportUMKMModal({
         return false;
       }
 
-      return {
-        category,
-        order,
-        desc,
-        photo,
-        refund,
-      };
+      return { category, order, desc, photo, refund };
     },
   });
 
@@ -207,37 +107,40 @@ export async function showReportUMKMModal({
     refund: boolean;
   };
 
-  const newTicketId = `REP-2026-${String(Math.floor(100 + Math.random() * 900))}`;
-  const nowStr = new Date().toLocaleDateString("id-ID", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  }) + " WIB";
+  let reporterId: string | undefined;
+  let reporterName = "Pengguna SecondBit";
+  if (supabase) {
+    const { data: userRes } = await supabase.auth.getUser();
+    if (userRes.user) {
+      reporterId = userRes.user.id;
+      reporterName =
+        String(userRes.user.user_metadata?.name || userRes.user.email || "Pengguna SecondBit");
+    }
+  }
 
-  const newReport: UMKMReportData = {
-    id: newTicketId,
-    createdAt: nowStr,
-    reporterName: "Ahmad Rizky (Pembeli Terverifikasi)",
-    reporterRole: "Pembeli",
+  const saved = await createUMKMReport({
+    reporterId,
+    reporterName,
+    umkmId,
     umkmName,
-    umkmId: umkmId || "u1",
     orderNumber: data.order || undefined,
     category: data.category,
     description: data.desc,
-    hasPhotoProof: data.photo,
-    photoProofUrl: data.photo ? "https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=300" : undefined,
-    requestRefund: data.refund,
-    status: "Perlu Investigasi",
-  };
+    photoProofUrl: data.photo ? "/images/foods/nasi_pecel.jpg" : undefined,
+  });
 
-  const currentReports = getStoredReports();
-  const updated = [newReport, ...currentReports];
-  saveReports(updated);
+  if (!saved.ok || !saved.report) {
+    await Swal.fire({
+      icon: "error",
+      title: "Gagal Mengirim Laporan",
+      text: saved.error || "Pastikan kamu sudah masuk ke akun SecondBit sebelum mengirim laporan.",
+      confirmButtonColor: "#EE4D2D",
+    });
+    return;
+  }
 
   if (onSuccess) {
-    onSuccess(newReport);
+    onSuccess(saved.report);
   }
 
   await Swal.fire({
@@ -247,7 +150,7 @@ export async function showReportUMKMModal({
       <div style="font-size: 13.5px; text-align: left; line-height: 1.6; color: #475569;">
         <p>Terima kasih atas laporan Anda. Laporan telah masuk ke <strong>Pusat Resolusi Super Admin SecondBit</strong>.</p>
         <div style="background: #F8FAFC; border: 1px solid #E2E8F0; padding: 12px; border-radius: 8px; margin: 10px 0;">
-          <div><strong>Nomor Tiket:</strong> <span style="color:#EF4444; font-weight:800;">${newTicketId}</span></div>
+          <div><strong>Nomor Tiket:</strong> <span style="color:#EF4444; font-weight:800;">${saved.report.id}</span></div>
           <div><strong>Toko Terlapor:</strong> ${umkmName}</div>
           <div><strong>Kategori:</strong> ${data.category}</div>
           <div><strong>Status Refund:</strong> ${data.refund ? '<span style="color:#16a34a; font-weight:700;">Dalam Peninjauan Mediasi 100%</span>' : 'Hanya Laporan Evaluasi Toko'}</div>

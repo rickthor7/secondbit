@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import {
   ScanLine,
@@ -13,7 +13,9 @@ import Swal from "sweetalert2";
 import PageHeader from "@/components/dashboard/PageHeader";
 import Panel from "@/components/dashboard/Panel";
 import StatusPill from "@/components/dashboard/StatusPill";
-import { sellerOrders, formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchSellerOrders, fetchSellerUMKM, updateSellerOrderStatus } from "@/services/database";
 import type { SellerOrder } from "@/types";
 
 type ScanResult =
@@ -21,12 +23,30 @@ type ScanResult =
   | { state: "notfound"; code: string }
   | { state: "found"; order: SellerOrder };
 
-const SAMPLE_CODES = ["PKP-4821", "PKP-4824", "PKP-4822"];
-
 export default function SellerScanner() {
+  const { profile } = useAuth();
+  const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>([]);
   const [code, setCode] = useState("");
   const [result, setResult] = useState<ScanResult>({ state: "idle" });
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    fetchSellerUMKM(profile?.id, profile?.umkmId).then((shop) => {
+      if (!active || !shop) return;
+      fetchSellerOrders(shop.id).then((orders) => {
+        if (active) setSellerOrders(orders);
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.umkmId]);
+
+  const activePickupCodes = sellerOrders
+    .filter((o) => o.status === "Siap Pickup" || o.status === "Baru Dibayar")
+    .slice(0, 3)
+    .map((o) => o.pickupCode);
 
   const checkCode = (value: string) => {
     const normalized = value.trim().toLowerCase();
@@ -79,6 +99,12 @@ export default function SellerScanner() {
     });
 
     if (!confirm.isConfirmed) return;
+
+    await updateSellerOrderStatus(order.id, "Selesai");
+    setSellerOrders((prev) =>
+      prev.map((o) => (o.id === order.id ? { ...o, status: "Selesai" } : o))
+    );
+    setResult({ state: "found", order: { ...order, status: "Selesai" } });
 
     await Swal.fire({
       icon: "success",
@@ -158,7 +184,7 @@ export default function SellerScanner() {
                 }}
               >
                 <ScanLine size={14} style={{ verticalAlign: "middle", marginRight: 4 }} />
-                Kamera demo — gunakan input manual di bawah
+                Gunakan input kode pickup di bawah untuk validasi pesanan
               </div>
             </div>
 
@@ -196,31 +222,33 @@ export default function SellerScanner() {
               </button>
             </form>
 
-            <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
-              <span style={{ fontSize: 11, color: "var(--muted)" }}>Coba kode:</span>
-              {SAMPLE_CODES.map((sample) => (
-                <button
-                  key={sample}
-                  type="button"
-                  onClick={() => {
-                    setCode(sample);
-                    checkCode(sample);
-                  }}
-                  style={{
-                    fontSize: 11,
-                    fontWeight: 700,
-                    fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
-                    padding: "3px 8px",
-                    borderRadius: "var(--radius-full)",
-                    border: "1px solid var(--border)",
-                    backgroundColor: "var(--surface)",
-                    color: "var(--foreground-secondary)",
-                  }}
-                >
-                  {sample}
-                </button>
-              ))}
-            </div>
+            {activePickupCodes.length > 0 && (
+              <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+                <span style={{ fontSize: 11, color: "var(--muted)" }}>Antrean aktif:</span>
+                {activePickupCodes.map((sample) => (
+                  <button
+                    key={sample}
+                    type="button"
+                    onClick={() => {
+                      setCode(sample);
+                      checkCode(sample);
+                    }}
+                    style={{
+                      fontSize: 11,
+                      fontWeight: 700,
+                      fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
+                      padding: "3px 8px",
+                      borderRadius: "var(--radius-full)",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--surface)",
+                      color: "var(--foreground-secondary)",
+                    }}
+                  >
+                    {sample}
+                  </button>
+                ))}
+              </div>
+            )}
           </Panel>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -314,8 +342,7 @@ export default function SellerScanner() {
               >
                 <Info size={16} style={{ color: "var(--info)", flexShrink: 0, marginTop: 1 }} />
                 <span>
-                  Scanner kamera dan validasi kode masih simulasi di sisi klien. Kode contoh di
-                  atas diambil dari data pesanan demo.
+                  Verifikasi kode pickup langsung memeriksa daftar pesanan toko yang tersimpan di database Supabase.
                 </span>
               </div>
               <Link

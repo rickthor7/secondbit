@@ -1,19 +1,9 @@
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
-import {
-  adminUsers as mockAdminUsers,
-  categories as mockCategories,
-  favoriteProductIds as mockFavoriteIds,
-  orders as mockOrders,
-  products as mockProducts,
-  reviews as mockReviews,
-  sellerOrders as mockSellerOrders,
-  settlementHistory as mockSettlements,
-  umkmList as mockUmkmList,
-  vouchers as mockVouchers,
-} from "@/data/mockData";
 import type {
   AdminUser,
   Category,
+  DailySalesPoint,
+  HourlyTrafficPoint,
   Order,
   OrderStatus,
   Product,
@@ -21,6 +11,7 @@ import type {
   SellerOrder,
   SellerOrderStatus,
   Settlement,
+  SurplusBundle,
   UMKM,
   UserRole,
   Voucher,
@@ -60,6 +51,23 @@ export interface DailyHabitLogRecord {
   notes?: string;
 }
 
+export interface UMKMReportRecord {
+  id: string;
+  createdAt: string;
+  reporterName: string;
+  reporterRole: string;
+  umkmName: string;
+  umkmId?: string;
+  orderNumber?: string;
+  category: string;
+  description: string;
+  hasPhotoProof: boolean;
+  photoProofUrl?: string;
+  requestRefund: boolean;
+  status: "Perlu Investigasi" | "Dalam Mediasi" | "Selesai - Refund" | "Sanksi Diberikan" | "Ditolak";
+  resolutionNote?: string;
+}
+
 // ----------------------------------------------------------------------------
 // Row Mappers (Supabase snake_case -> Frontend camelCase)
 // ----------------------------------------------------------------------------
@@ -77,7 +85,7 @@ function mapProductRow(row: Record<string, unknown>): Product {
     rating: Number(row.rating ?? 4.8),
     ratingCount: Number(row.rating_count ?? 0),
     soldCount: Number(row.sold_count ?? 0),
-    umkmId: String(row.umkm_id ?? "u1"),
+    umkmId: String(row.umkm_id ?? ""),
     umkmName: String(row.umkm_name ?? ""),
     type: (row.type as Product["type"]) ?? "normal",
     isBestSeller: Boolean(row.is_best_seller),
@@ -115,6 +123,29 @@ function mapUmkmRow(row: Record<string, unknown>): UMKM {
     isHiddenGem: Boolean(row.is_hidden_gem),
     totalProducts: Number(row.total_products ?? 0),
     totalSold: Number(row.total_sold ?? 0),
+  };
+}
+
+function mapOrderRow(row: Record<string, unknown>): Order {
+  return {
+    id: String(row.id),
+    orderNumber: String(row.order_number),
+    totalPrice: Number(row.total_price),
+    status: row.status as OrderStatus,
+    paymentMethod: String(row.payment_method),
+    pickupTime: String(row.pickup_time),
+    createdAt: String(row.created_at),
+    umkmName: String(row.umkm_name),
+    qrCode: row.qr_code ? String(row.qr_code) : undefined,
+    products: Array.isArray(row.order_items)
+      ? row.order_items.map((item: Record<string, unknown>) => ({
+          productId: String(item.product_id ?? ""),
+          productName: String(item.product_name ?? ""),
+          quantity: Number(item.quantity ?? 1),
+          price: Number(item.price ?? 0),
+          image: String(item.image ?? "/images/foods/nasi_pecel.jpg"),
+        }))
+      : [],
   };
 }
 
@@ -166,9 +197,9 @@ function formatRelativeTime(isoDate?: string | null): string {
 // ----------------------------------------------------------------------------
 
 export async function fetchCategories(): Promise<Category[]> {
-  if (!isSupabaseConfigured || !supabase) return mockCategories;
+  if (!isSupabaseConfigured || !supabase) return [];
   const { data, error } = await supabase.from("categories").select("*").order("id");
-  if (error || !data || data.length === 0) return mockCategories;
+  if (error || !data) return [];
   return data.map((r) => ({
     id: String(r.id),
     name: String(r.name),
@@ -178,23 +209,60 @@ export async function fetchCategories(): Promise<Category[]> {
 }
 
 export async function fetchUMKMList(): Promise<UMKM[]> {
-  if (!isSupabaseConfigured || !supabase) return mockUmkmList;
+  if (!isSupabaseConfigured || !supabase) return [];
   const { data, error } = await supabase.from("umkm").select("*").order("total_sold", { ascending: false });
-  if (error || !data || data.length === 0) return mockUmkmList;
+  if (error || !data) return [];
   return data.map((r) => mapUmkmRow(r));
 }
 
+export async function fetchUMKMBySlug(slug: string): Promise<UMKM | null> {
+  if (!isSupabaseConfigured || !supabase || !slug) return null;
+  const { data, error } = await supabase
+    .from("umkm")
+    .select("*")
+    .or(`slug.eq.${slug},id.eq.${slug}`)
+    .maybeSingle();
+  if (error || !data) return null;
+  return mapUmkmRow(data);
+}
+
 export async function fetchProducts(): Promise<Product[]> {
-  if (!isSupabaseConfigured || !supabase) return mockProducts;
+  if (!isSupabaseConfigured || !supabase) return [];
   const { data, error } = await supabase.from("products").select("*").order("created_at", { ascending: false });
-  if (error || !data || data.length === 0) return mockProducts;
+  if (error || !data) return [];
   return data.map((r) => mapProductRow(r));
 }
 
-export async function fetchReviews(): Promise<Review[]> {
-  if (!isSupabaseConfigured || !supabase) return mockReviews;
-  const { data, error } = await supabase.from("reviews").select("*").order("created_at", { ascending: false });
-  if (error || !data || data.length === 0) return mockReviews;
+export async function fetchProductBySlug(slug: string): Promise<Product | null> {
+  if (!isSupabaseConfigured || !supabase || !slug) return null;
+  const { data, error } = await supabase
+    .from("products")
+    .select("*")
+    .or(`slug.eq.${slug},id.eq.${slug}`)
+    .maybeSingle();
+  if (error || !data) return null;
+  return mapProductRow(data);
+}
+
+export async function fetchProductsByUMKM(umkmId: string): Promise<Product[]> {
+  if (!isSupabaseConfigured || !supabase || !umkmId) return [];
+  const { data, error } = await supabase
+    .from("products")
+    .select("*")
+    .eq("umkm_id", umkmId)
+    .order("created_at", { ascending: false });
+  if (error || !data) return [];
+  return data.map((r) => mapProductRow(r));
+}
+
+export async function fetchReviews(productId?: string): Promise<Review[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  let query = supabase.from("reviews").select("*").order("created_at", { ascending: false });
+  if (productId) {
+    query = query.eq("product_id", productId);
+  }
+  const { data, error } = await query;
+  if (error || !data) return [];
   return data.map((r) => ({
     id: String(r.id),
     userId: String(r.user_id ?? ""),
@@ -213,57 +281,158 @@ export async function fetchReviews(): Promise<Review[]> {
 // ----------------------------------------------------------------------------
 
 export async function fetchBuyerOrders(userId?: string): Promise<Order[]> {
-  if (!isSupabaseConfigured || !supabase) return mockOrders;
+  if (!isSupabaseConfigured || !supabase) return [];
 
   let query = supabase
     .from("orders")
     .select("*, order_items(*)")
     .order("created_at", { ascending: false });
 
-  if (userId && !userId.startsWith("demo-")) {
+  if (userId) {
     query = query.eq("buyer_id", userId);
   }
 
   const { data, error } = await query;
-  if (error || !data || data.length === 0) return mockOrders;
+  if (error || !data) return [];
 
-  return data.map((row) => ({
-    id: String(row.id),
-    orderNumber: String(row.order_number),
-    totalPrice: Number(row.total_price),
-    status: row.status as OrderStatus,
-    paymentMethod: String(row.payment_method),
-    pickupTime: String(row.pickup_time),
-    createdAt: String(row.created_at),
-    umkmName: String(row.umkm_name),
-    qrCode: row.qr_code ? String(row.qr_code) : undefined,
-    products: Array.isArray(row.order_items)
-      ? row.order_items.map((item: Record<string, unknown>) => ({
-          productId: String(item.product_id ?? ""),
-          productName: String(item.product_name ?? ""),
-          quantity: Number(item.quantity ?? 1),
-          price: Number(item.price ?? 0),
-          image: String(item.image ?? "/images/foods/nasi_pecel.jpg"),
-        }))
-      : [],
-  }));
+  return data.map((row) => mapOrderRow(row));
+}
+
+export async function createBuyerOrder(payload: {
+  buyerId: string;
+  customerName: string;
+  umkmId: string;
+  umkmName: string;
+  product: Product;
+  quantity: number;
+  paymentMethod?: string;
+  pickupTime?: string;
+}): Promise<{ ok: boolean; order?: Order; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
+  }
+
+  const now = new Date();
+  const datePart = now.toISOString().slice(0, 10).replace(/-/g, "");
+  const randPart = String(Math.floor(100 + Math.random() * 900));
+  const orderNumber = `SB-${datePart}-${randPart}`;
+  const pickupCode = `PKP-${Math.floor(1000 + Math.random() * 9000)}`;
+  const totalPrice = payload.product.price * payload.quantity;
+
+  const { data: orderRow, error: orderError } = await supabase
+    .from("orders")
+    .insert({
+      order_number: orderNumber,
+      buyer_id: payload.buyerId,
+      customer_name: payload.customerName,
+      umkm_id: payload.umkmId,
+      umkm_name: payload.umkmName,
+      total_price: totalPrice,
+      status: "ready_for_pickup",
+      payment_method: payload.paymentMethod ?? "QRIS",
+      pickup_time: payload.pickupTime ?? payload.product.pickupTime ?? "17:00 - 19:00",
+      pickup_code: pickupCode,
+      qr_code: `SB-QR-${orderNumber}`,
+    })
+    .select("*")
+    .single();
+
+  if (orderError || !orderRow) {
+    return { ok: false, error: orderError?.message || "Gagal membuat pesanan." };
+  }
+
+  const { error: itemError } = await supabase.from("order_items").insert({
+    order_id: orderRow.id,
+    product_id: payload.product.id,
+    product_name: payload.product.name,
+    quantity: payload.quantity,
+    price: payload.product.price,
+    image: payload.product.image,
+  });
+
+  if (itemError) {
+    return { ok: false, error: itemError.message };
+  }
+
+  return {
+    ok: true,
+    order: {
+      id: String(orderRow.id),
+      orderNumber: String(orderRow.order_number),
+      totalPrice: Number(orderRow.total_price),
+      status: orderRow.status as OrderStatus,
+      paymentMethod: String(orderRow.payment_method),
+      pickupTime: String(orderRow.pickup_time),
+      createdAt: String(orderRow.created_at),
+      umkmName: String(orderRow.umkm_name),
+      qrCode: orderRow.qr_code ? String(orderRow.qr_code) : undefined,
+      products: [
+        {
+          productId: payload.product.id,
+          productName: payload.product.name,
+          quantity: payload.quantity,
+          price: payload.product.price,
+          image: payload.product.image,
+        },
+      ],
+    },
+  };
+}
+
+export async function confirmBuyerPickup(orderNumberOrId: string): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
+  }
+  const { error } = await supabase
+    .from("orders")
+    .update({ status: "completed" })
+    .or(`order_number.eq.${orderNumberOrId},id.eq.${orderNumberOrId}`);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function createReview(payload: {
+  userId: string;
+  userName: string;
+  rating: number;
+  comment: string;
+  productId?: string;
+  umkmId?: string;
+}): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
+  }
+  const { error } = await supabase.from("reviews").insert({
+    user_id: payload.userId,
+    user_name: payload.userName,
+    rating: payload.rating,
+    comment: payload.comment,
+    product_id: payload.productId ?? null,
+    umkm_id: payload.umkmId ?? null,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
 }
 
 export async function fetchFavoriteProductIds(userId?: string): Promise<string[]> {
-  if (!isSupabaseConfigured || !supabase || !userId || userId.startsWith("demo-")) {
-    return mockFavoriteIds;
+  if (!isSupabaseConfigured || !supabase || !userId) {
+    return [];
   }
   const { data, error } = await supabase
     .from("favorites")
     .select("product_id")
     .eq("user_id", userId);
-  if (error || !data) return mockFavoriteIds;
+  if (error || !data) return [];
   return data.map((r) => String(r.product_id));
 }
 
-export async function toggleFavoriteProduct(userId: string, productId: string, isCurrentlyFav: boolean): Promise<boolean> {
-  if (!isSupabaseConfigured || !supabase || userId.startsWith("demo-")) {
-    return !isCurrentlyFav;
+export async function toggleFavoriteProduct(
+  userId: string,
+  productId: string,
+  isCurrentlyFav: boolean
+): Promise<boolean> {
+  if (!isSupabaseConfigured || !supabase || !userId) {
+    return isCurrentlyFav;
   }
   if (isCurrentlyFav) {
     await supabase.from("favorites").delete().match({ user_id: userId, product_id: productId });
@@ -275,9 +444,9 @@ export async function toggleFavoriteProduct(userId: string, productId: string, i
 }
 
 export async function fetchVouchers(): Promise<Voucher[]> {
-  if (!isSupabaseConfigured || !supabase) return mockVouchers;
+  if (!isSupabaseConfigured || !supabase) return [];
   const { data, error } = await supabase.from("vouchers").select("*").eq("is_active", true);
-  if (error || !data || data.length === 0) return mockVouchers;
+  if (error || !data) return [];
   return data.map((r) => ({
     id: String(r.id),
     title: String(r.title),
@@ -293,45 +462,92 @@ export async function fetchVouchers(): Promise<Voucher[]> {
 // Seller Services
 // ----------------------------------------------------------------------------
 
-export async function fetchSellerUMKM(ownerId?: string, fallbackUmkmId = "u1"): Promise<UMKM> {
-  if (!isSupabaseConfigured || !supabase) {
-    return mockUmkmList.find((u) => u.id === fallbackUmkmId) || mockUmkmList[0];
-  }
+export async function fetchSellerUMKM(ownerId?: string, umkmId?: string | null): Promise<UMKM | null> {
+  if (!isSupabaseConfigured || !supabase) return null;
 
-  if (ownerId && !ownerId.startsWith("demo-")) {
+  if (ownerId) {
     const { data } = await supabase.from("umkm").select("*").eq("owner_id", ownerId).maybeSingle();
     if (data) return mapUmkmRow(data);
   }
 
-  const { data: fallback } = await supabase.from("umkm").select("*").eq("id", fallbackUmkmId).maybeSingle();
-  if (fallback) return mapUmkmRow(fallback);
-  return mockUmkmList[0];
+  if (umkmId) {
+    const { data } = await supabase.from("umkm").select("*").eq("id", umkmId).maybeSingle();
+    if (data) return mapUmkmRow(data);
+  }
+
+  return null;
 }
 
-export async function fetchSellerProducts(umkmId = "u1"): Promise<Product[]> {
-  if (!isSupabaseConfigured || !supabase) {
-    return mockProducts.filter((p) => p.umkmId === umkmId);
-  }
+export async function fetchSellerProducts(umkmId?: string | null): Promise<Product[]> {
+  if (!isSupabaseConfigured || !supabase || !umkmId) return [];
   const { data, error } = await supabase
     .from("products")
     .select("*")
     .eq("umkm_id", umkmId)
     .order("created_at", { ascending: false });
-  if (error || !data || data.length === 0) {
-    return mockProducts.filter((p) => p.umkmId === umkmId);
-  }
+  if (error || !data) return [];
   return data.map((r) => mapProductRow(r));
 }
 
-export async function fetchSellerOrders(umkmId = "u1"): Promise<SellerOrder[]> {
-  if (!isSupabaseConfigured || !supabase) return mockSellerOrders;
+export async function createSellerProduct(payload: {
+  umkmId: string;
+  umkmName: string;
+  name: string;
+  price: number;
+  originalPrice?: number;
+  stock: number;
+  category?: string;
+  type?: Product["type"];
+  description?: string;
+  pickupTime?: string;
+  maxSurplusPerUser?: number;
+  surplusPolicyNote?: string;
+}): Promise<{ ok: boolean; product?: Product; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
+  }
+  const slugBase = payload.name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+  const slug = `${slugBase}-${Date.now().toString(36)}`;
+
+  const { data, error } = await supabase
+    .from("products")
+    .insert({
+      umkm_id: payload.umkmId,
+      umkm_name: payload.umkmName,
+      name: payload.name,
+      slug,
+      description: payload.description ?? `Menu dari ${payload.umkmName}.`,
+      price: payload.price,
+      original_price: payload.originalPrice ?? null,
+      image: "/images/foods/nasi_pecel.jpg",
+      category: payload.category ?? "Nasi & Lauk",
+      type: payload.type ?? "normal",
+      stock: payload.stock,
+      pickup_time: payload.pickupTime ?? null,
+      max_surplus_per_user: payload.maxSurplusPerUser ?? null,
+      surplus_policy_note: payload.surplusPolicyNote ?? null,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, error: error?.message || "Gagal menambah produk." };
+  }
+  return { ok: true, product: mapProductRow(data) };
+}
+
+export async function fetchSellerOrders(umkmId?: string | null): Promise<SellerOrder[]> {
+  if (!isSupabaseConfigured || !supabase || !umkmId) return [];
   const { data, error } = await supabase
     .from("orders")
     .select("*, order_items(*)")
     .eq("umkm_id", umkmId)
     .order("created_at", { ascending: false });
 
-  if (error || !data || data.length === 0) return mockSellerOrders;
+  if (error || !data) return [];
 
   return data.map((row) => {
     const itemsList = Array.isArray(row.order_items)
@@ -364,15 +580,15 @@ export async function updateSellerOrderStatus(orderNumberOrId: string, nextStatu
     .or(`order_number.eq.${orderNumberOrId},id.eq.${orderNumberOrId}`);
 }
 
-export async function fetchSellerSettlements(umkmId = "u1"): Promise<Settlement[]> {
-  if (!isSupabaseConfigured || !supabase) return mockSettlements;
+export async function fetchSellerSettlements(umkmId?: string | null): Promise<Settlement[]> {
+  if (!isSupabaseConfigured || !supabase || !umkmId) return [];
   const { data, error } = await supabase
     .from("settlements")
     .select("*")
     .eq("umkm_id", umkmId)
     .order("date", { ascending: false });
 
-  if (error || !data || data.length === 0) return mockSettlements;
+  if (error || !data) return [];
   return data.map((r) => ({
     id: String(r.id),
     date: String(r.date),
@@ -382,13 +598,121 @@ export async function fetchSellerSettlements(umkmId = "u1"): Promise<Settlement[
   }));
 }
 
+export async function createSettlementRequest(
+  umkmId: string,
+  amount: number,
+  method = "BCA •••• 8821"
+): Promise<{ ok: boolean; settlement?: Settlement; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
+  }
+  const { data, error } = await supabase
+    .from("settlements")
+    .insert({
+      umkm_id: umkmId,
+      amount,
+      status: "Diproses",
+      method,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, error: error?.message || "Gagal mengajukan pencairan." };
+  }
+  return {
+    ok: true,
+    settlement: {
+      id: String(data.id),
+      date: String(data.date),
+      amount: Number(data.amount),
+      status: data.status as Settlement["status"],
+      method: String(data.method),
+    },
+  };
+}
+
+export async function fetchSellerSurplusBundles(umkmId?: string | null): Promise<SurplusBundle[]> {
+  if (!isSupabaseConfigured || !supabase || !umkmId) return [];
+  const { data, error } = await supabase
+    .from("surplus_bundles")
+    .select("*")
+    .eq("umkm_id", umkmId)
+    .order("created_at", { ascending: false });
+
+  if (error || !data) return [];
+  return data.map((r) => ({
+    id: String(r.id),
+    name: String(r.name),
+    regularItem: String(r.regular_item),
+    surplusItem: String(r.surplus_item),
+    drinksItem: r.drinks_item ? String(r.drinks_item) : undefined,
+    bundlePrice: Number(r.bundle_price),
+    normalPrice: Number(r.normal_price),
+    portions: Number(r.portions),
+    status: r.status === "Habis" ? "Habis" : "Aktif",
+    marginProtectionRate: String(r.margin_protection_rate),
+  }));
+}
+
+export async function createSurplusBundle(payload: {
+  umkmId: string;
+  name: string;
+  regularItem: string;
+  surplusItem: string;
+  drinksItem?: string;
+  bundlePrice: number;
+  normalPrice: number;
+  portions: number;
+}): Promise<{ ok: boolean; bundle?: SurplusBundle; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
+  }
+  const marginProtectionRate = `${Math.max(55, Math.min(90, Math.round((payload.bundlePrice / payload.normalPrice) * 100)))}% Margin Terlindungi`;
+  const { data, error } = await supabase
+    .from("surplus_bundles")
+    .insert({
+      umkm_id: payload.umkmId,
+      name: payload.name,
+      regular_item: payload.regularItem,
+      surplus_item: payload.surplusItem,
+      drinks_item: payload.drinksItem ?? null,
+      bundle_price: payload.bundlePrice,
+      normal_price: payload.normalPrice,
+      portions: payload.portions,
+      status: "Aktif",
+      margin_protection_rate: marginProtectionRate,
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, error: error?.message || "Gagal membuat paket bundle." };
+  }
+  return {
+    ok: true,
+    bundle: {
+      id: String(data.id),
+      name: String(data.name),
+      regularItem: String(data.regular_item),
+      surplusItem: String(data.surplus_item),
+      drinksItem: data.drinks_item ? String(data.drinks_item) : undefined,
+      bundlePrice: Number(data.bundle_price),
+      normalPrice: Number(data.normal_price),
+      portions: Number(data.portions),
+      status: data.status === "Habis" ? "Habis" : "Aktif",
+      marginProtectionRate: String(data.margin_protection_rate),
+    },
+  };
+}
+
 export async function saveDailyHabitLog(log: DailyHabitLogRecord): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !supabase) {
-    return { ok: true };
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
   }
   const { error } = await supabase.from("daily_habit_logs").insert({
     umkm_id: log.umkmId,
-    user_id: log.userId && !log.userId.startsWith("demo-") ? log.userId : null,
+    user_id: log.userId ?? null,
     log_date: log.logDate,
     produced_portions: log.producedPortions,
     sold_portions: log.soldPortions,
@@ -403,18 +727,222 @@ export async function saveDailyHabitLog(log: DailyHabitLogRecord): Promise<{ ok:
   return { ok: true };
 }
 
+export async function fetchSellerSalesAnalytics(umkmId?: string | null): Promise<{
+  history30d: DailySalesPoint[];
+  weekly7d: DailySalesPoint[];
+  hourly: HourlyTrafficPoint[];
+}> {
+  const DAY_LABELS = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+  const today = new Date();
+  const buckets = new Map<string, DailySalesPoint>();
+
+  for (let i = 29; i >= 0; i--) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    const key = d.toISOString().slice(0, 10);
+    buckets.set(key, {
+      date: key,
+      label: i === 0 ? "Hari ini" : DAY_LABELS[d.getDay()],
+      revenue: 0,
+      orders: 0,
+      portions: 0,
+      surplus: 0,
+    });
+  }
+
+  const hourlyMap = new Map<string, number>();
+  for (let h = 6; h <= 21; h++) {
+    hourlyMap.set(String(h).padStart(2, "0"), 0);
+  }
+
+  if (isSupabaseConfigured && supabase && umkmId) {
+    const { data: orderRows } = await supabase
+      .from("orders")
+      .select("total_price, status, created_at, order_items(quantity)")
+      .eq("umkm_id", umkmId);
+
+    if (orderRows) {
+      for (const row of orderRows) {
+        if (row.status === "cancelled" || row.status === "refunded") continue;
+        const created = new Date(String(row.created_at));
+        const dayKey = created.toISOString().slice(0, 10);
+        const hourKey = String(created.getHours()).padStart(2, "0");
+        const qty = Array.isArray(row.order_items)
+          ? row.order_items.reduce((s: number, it: Record<string, unknown>) => s + Number(it.quantity ?? 1), 0)
+          : 1;
+
+        const bucket = buckets.get(dayKey);
+        if (bucket) {
+          bucket.revenue += Number(row.total_price ?? 0);
+          bucket.orders += 1;
+          bucket.portions += qty;
+        }
+        if (hourlyMap.has(hourKey)) {
+          hourlyMap.set(hourKey, (hourlyMap.get(hourKey) ?? 0) + 1);
+        }
+      }
+    }
+
+    const { data: logRows } = await supabase
+      .from("daily_habit_logs")
+      .select("log_date, surplus_portions")
+      .eq("umkm_id", umkmId);
+
+    if (logRows) {
+      for (const row of logRows) {
+        const bucket = buckets.get(String(row.log_date));
+        if (bucket) {
+          bucket.surplus += Number(row.surplus_portions ?? 0);
+        }
+      }
+    }
+  }
+
+  const history30d = Array.from(buckets.values());
+  const weekly7d = history30d.slice(-7);
+  const hourly: HourlyTrafficPoint[] = Array.from(hourlyMap.entries()).map(([hour, orders]) => ({
+    hour,
+    orders,
+  }));
+
+  return { history30d, weekly7d, hourly };
+}
+
+// ----------------------------------------------------------------------------
+// Reports Services
+// ----------------------------------------------------------------------------
+
+export async function fetchUMKMReports(): Promise<UMKMReportRecord[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase
+    .from("umkm_reports")
+    .select("*")
+    .order("created_at", { ascending: false });
+  if (error || !data) return [];
+  return data.map((r) => ({
+    id: String(r.id),
+    createdAt: formatRelativeTime(String(r.created_at)),
+    reporterName: String(r.reporter_name),
+    reporterRole: "Pembeli",
+    umkmName: String(r.umkm_name),
+    umkmId: r.umkm_id ? String(r.umkm_id) : undefined,
+    orderNumber: r.order_number ? String(r.order_number) : undefined,
+    category: String(r.category),
+    description: String(r.description),
+    hasPhotoProof: Boolean(r.photo_proof_url),
+    photoProofUrl: r.photo_proof_url ? String(r.photo_proof_url) : undefined,
+    requestRefund: true,
+    status: (r.status as UMKMReportRecord["status"]) ?? "Perlu Investigasi",
+    resolutionNote: r.resolution_note ? String(r.resolution_note) : undefined,
+  }));
+}
+
+export async function createUMKMReport(payload: {
+  reporterId?: string;
+  reporterName: string;
+  umkmId?: string;
+  umkmName: string;
+  orderNumber?: string;
+  category: string;
+  description: string;
+  photoProofUrl?: string;
+}): Promise<{ ok: boolean; report?: UMKMReportRecord; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
+  }
+  const { data, error } = await supabase
+    .from("umkm_reports")
+    .insert({
+      reporter_id: payload.reporterId ?? null,
+      reporter_name: payload.reporterName,
+      umkm_id: payload.umkmId ?? null,
+      umkm_name: payload.umkmName,
+      order_number: payload.orderNumber ?? null,
+      category: payload.category,
+      description: payload.description,
+      photo_proof_url: payload.photoProofUrl ?? null,
+      status: "Perlu Investigasi",
+    })
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return { ok: false, error: error?.message || "Gagal mengirim laporan." };
+  }
+  return {
+    ok: true,
+    report: {
+      id: String(data.id),
+      createdAt: formatRelativeTime(String(data.created_at)),
+      reporterName: String(data.reporter_name),
+      reporterRole: "Pembeli",
+      umkmName: String(data.umkm_name),
+      umkmId: data.umkm_id ? String(data.umkm_id) : undefined,
+      orderNumber: data.order_number ? String(data.order_number) : undefined,
+      category: String(data.category),
+      description: String(data.description),
+      hasPhotoProof: Boolean(data.photo_proof_url),
+      photoProofUrl: data.photo_proof_url ? String(data.photo_proof_url) : undefined,
+      requestRefund: true,
+      status: data.status as UMKMReportRecord["status"],
+    },
+  };
+}
+
+export async function updateUMKMReportStatus(
+  reportId: string,
+  status: UMKMReportRecord["status"],
+  resolutionNote?: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isSupabaseConfigured || !supabase) {
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
+  }
+  const { error } = await supabase
+    .from("umkm_reports")
+    .update({ status, resolution_note: resolutionNote ?? null })
+    .eq("id", reportId);
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
 // ----------------------------------------------------------------------------
 // Admin Services (Users, Roles, UMKM Verification, Activity, Settings)
 // ----------------------------------------------------------------------------
 
+export async function fetchAllOrdersForAdmin(): Promise<Order[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase
+    .from("orders")
+    .select("*, order_items(*)")
+    .order("created_at", { ascending: false });
+  if (error || !data) return [];
+  return data.map((row) => mapOrderRow(row));
+}
+
+export async function fetchAllSettlementsForAdmin(): Promise<Settlement[]> {
+  if (!isSupabaseConfigured || !supabase) return [];
+  const { data, error } = await supabase
+    .from("settlements")
+    .select("*")
+    .order("date", { ascending: false });
+  if (error || !data) return [];
+  return data.map((r) => ({
+    id: String(r.id),
+    date: String(r.date),
+    amount: Number(r.amount),
+    status: r.status as Settlement["status"],
+    method: String(r.method),
+  }));
+}
+
 export async function fetchAdminUsers(): Promise<AdminUser[]> {
-  if (!isSupabaseConfigured || !supabase) return mockAdminUsers;
+  if (!isSupabaseConfigured || !supabase) return [];
   const { data, error } = await supabase
     .from("profiles")
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (error || !data || data.length === 0) return mockAdminUsers;
+  if (error || !data) return [];
 
   return data.map((r) => ({
     id: String(r.id),
@@ -432,7 +960,7 @@ export async function updateUserRoleAndStatus(
   updates: { role?: UserRole; status?: "Aktif" | "Ditangguhkan" }
 ): Promise<{ ok: boolean; error?: string }> {
   if (!isSupabaseConfigured || !supabase) {
-    return { ok: true };
+    return { ok: false, error: "Supabase belum dikonfigurasi." };
   }
   const { error } = await supabase
     .from("profiles")
@@ -521,7 +1049,7 @@ export async function logActivity(entry: {
 }): Promise<void> {
   if (!isSupabaseConfigured || !supabase) return;
   await supabase.from("activity_logs").insert({
-    actor_id: entry.actorId && !entry.actorId.startsWith("demo-") ? entry.actorId : null,
+    actor_id: entry.actorId ?? null,
     action: entry.action,
     detail: entry.detail,
     tag: entry.tag,

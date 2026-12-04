@@ -5,7 +5,6 @@ interface QrTicketProps {
 }
 
 // QR dekoratif deterministik: kode yang sama selalu menghasilkan pola yang sama.
-// Bukan QR asli yang bisa dipindai — hanya representasi visual untuk demo.
 function buildMatrix(code: string, size = 15): boolean[][] {
   let state = 2166136261;
   for (let i = 0; i < code.length; i += 1) {

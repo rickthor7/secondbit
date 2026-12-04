@@ -20,18 +20,72 @@ import {
   HelpCircle,
   Flag,
 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Swal from "sweetalert2";
-import { getProductBySlug, getProductsByUMKM, formatPrice, getDiscountPercent, reviews, umkmList } from "@/data/mockData";
+import { formatPrice, getDiscountPercent } from "@/utils/format";
+import { useAuth } from "@/hooks/useAuth";
+import {
+  createBuyerOrder,
+  fetchFavoriteProductIds,
+  fetchProductBySlug,
+  fetchProductsByUMKM,
+  fetchReviews,
+  fetchUMKMList,
+  toggleFavoriteProduct,
+} from "@/services/database";
 import { showReportUMKMModal } from "@/utils/showReportUMKMModal";
 import ProductCard from "@/components/shared/ProductCard";
+import type { Product, Review, UMKM } from "@/types";
 
 export default function ProductDetail() {
   const { slug } = useParams<{ slug: string }>();
   const navigate = useNavigate();
-  const product = getProductBySlug(slug || "");
+  const { profile } = useAuth();
+  const [product, setProduct] = useState<Product | null>(null);
+  const [umkmList, setUmkmList] = useState<UMKM[]>([]);
+  const [relatedProducts, setRelatedProducts] = useState<Product[]>([]);
+  const [productReviews, setProductReviews] = useState<Review[]>([]);
+  const [loading, setLoading] = useState(true);
   const [qty, setQty] = useState(1);
   const [isFav, setIsFav] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    Promise.all([fetchProductBySlug(slug || ""), fetchUMKMList()]).then(
+      async ([found, umkms]) => {
+        if (!active) return;
+        setProduct(found);
+        setUmkmList(umkms);
+        if (found) {
+          const [rel, revs] = await Promise.all([
+            fetchProductsByUMKM(found.umkmId),
+            fetchReviews(found.id),
+          ]);
+          if (active) {
+            setRelatedProducts(rel.filter((p) => p.id !== found.id));
+            setProductReviews(revs);
+          }
+          if (profile?.id) {
+            const favIds = await fetchFavoriteProductIds(profile.id);
+            if (active) setIsFav(favIds.includes(found.id));
+          }
+        }
+        if (active) setLoading(false);
+      }
+    );
+    return () => {
+      active = false;
+    };
+  }, [slug, profile?.id]);
+
+  if (loading) {
+    return (
+      <div className="container" style={{ padding: "80px 16px", textAlign: "center", color: "var(--muted)" }}>
+        Memuat detail produk...
+      </div>
+    );
+  }
 
   if (!product) {
     return (
@@ -48,16 +102,23 @@ export default function ProductDetail() {
   const umkm = umkmList.find((u) => u.id === product.umkmId || u.name === product.umkmName);
   const hasDiscount = product.originalPrice && product.originalPrice > product.price;
   const discountPercent = hasDiscount ? getDiscountPercent(product.originalPrice!, product.price) : 0;
-  const relatedProducts = getProductsByUMKM(product.umkmId).filter((p) => p.id !== product.id);
-  const productReviews = reviews.filter((r) => r.productId === product.id);
+
+  const handleToggleFav = async () => {
+    if (!profile?.id) {
+      navigate("/login");
+      return;
+    }
+    const next = await toggleFavoriteProduct(profile.id, product.id, isFav);
+    setIsFav(next);
+  };
 
   const handleAddToCart = () => {
     Swal.fire({
       icon: "success",
       title: "Berhasil Ditambahkan!",
-      text: `${qty}x ${product.name} telah masuk ke keranjang belanja Anda.`,
+      text: `${qty}x ${product.name} siap dipesan.`,
       confirmButtonColor: "#EE4D2D",
-      confirmButtonText: "Lihat Keranjang",
+      confirmButtonText: "Lihat Pesanan",
       showCancelButton: true,
       cancelButtonText: "Lanjut Belanja",
     }).then((res) => {
@@ -68,6 +129,19 @@ export default function ProductDetail() {
   };
 
   const handleBuyNow = () => {
+    if (!profile?.id) {
+      Swal.fire({
+        icon: "info",
+        title: "Masuk Terlebih Dahulu",
+        text: "Silakan login dengan akun Pembeli untuk membuat pesanan pickup.",
+        confirmButtonText: "Ke Halaman Login",
+        confirmButtonColor: "#EE4D2D",
+      }).then((r) => {
+        if (r.isConfirmed) navigate("/login");
+      });
+      return;
+    }
+
     Swal.fire({
       title: "Konfirmasi Pesanan Pickup",
       html: `
@@ -84,12 +158,29 @@ export default function ProductDetail() {
       confirmButtonText: "Bayar & Dapatkan Tiket QR",
       cancelButtonText: "Batal",
       confirmButtonColor: "#EE4D2D",
-    }).then((result) => {
+    }).then(async (result) => {
       if (result.isConfirmed) {
+        const res = await createBuyerOrder({
+          buyerId: profile.id,
+          customerName: profile.name,
+          umkmId: product.umkmId,
+          umkmName: product.umkmName,
+          product,
+          quantity: qty,
+        });
+        if (!res.ok) {
+          Swal.fire({
+            icon: "error",
+            title: "Pesanan Gagal",
+            text: res.error || "Terjadi kesalahan saat memproses pesanan.",
+            confirmButtonColor: "#EE4D2D",
+          });
+          return;
+        }
         Swal.fire({
           icon: "success",
           title: "Pembayaran Berhasil!",
-          text: "Tiket QR Pickup Anda telah diterbitkan.",
+          text: `Tiket QR Pickup (${res.order?.orderNumber}) telah diterbitkan.`,
           confirmButtonColor: "#EE4D2D",
           confirmButtonText: "Buka Tiket Pickup",
         }).then(() => {
@@ -162,7 +253,7 @@ export default function ProductDetail() {
                     width: 40,
                     height: 40,
                   }}
-                  onClick={() => setIsFav(!isFav)}
+                  onClick={handleToggleFav}
                 >
                   <Heart size={20} fill={isFav ? "var(--primary)" : "none"} stroke={isFav ? "var(--primary)" : "var(--foreground)"} />
                 </button>

@@ -7,7 +7,7 @@ import {
   Wallet,
   type LucideIcon,
 } from "lucide-react";
-import { formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 import type { DailySalesPoint } from "@/types";
 
 type RangeOption = 7 | 14 | 30;

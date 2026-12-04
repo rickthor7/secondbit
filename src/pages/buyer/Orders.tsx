@@ -14,7 +14,7 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import StatusPill, { type PillTone } from "@/components/dashboard/StatusPill";
-import { orders as fallbackOrders, formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
 import { fetchBuyerOrders } from "@/services/database";
 import { showReportUMKMModal } from "@/utils/showReportUMKMModal";
@@ -50,12 +50,13 @@ function formatDate(value: string): string {
 
 export default function BuyerOrders() {
   const { profile } = useAuth();
-  const [orders, setOrders] = useState<Order[]>(fallbackOrders);
+  const [orders, setOrders] = useState<Order[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
 
   useEffect(() => {
     let active = true;
-    fetchBuyerOrders(profile?.id).then((data) => {
+    if (!profile?.id) return () => { active = false; };
+    fetchBuyerOrders(profile.id).then((data) => {
       if (active) setOrders(data);
     });
     return () => {
@@ -75,7 +76,7 @@ export default function BuyerOrders() {
       return sorted.filter((o) => ["completed", "cancelled", "refunded"].includes(o.status));
     }
     return sorted;
-  }, [filter]);
+  }, [filter, orders]);
 
   const activeCount = orders.filter(
     (o) => !["completed", "cancelled", "refunded"].includes(o.status)

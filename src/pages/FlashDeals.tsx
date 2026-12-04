@@ -1,16 +1,24 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Zap, Flame, ShieldCheck, Sparkles, Clock } from "lucide-react";
 import AOS from "aos";
 
 import ProductCard from "@/components/shared/ProductCard";
 import CountdownTimer from "@/components/shared/CountdownTimer";
-import { getFlashDealProducts } from "@/data/mockData";
+import { fetchProducts } from "@/services/database";
+import type { Product } from "@/types";
 
 export default function FlashDeals() {
-  const flashDeals = getFlashDealProducts();
+  const [flashDeals, setFlashDeals] = useState<Product[]>([]);
 
   useEffect(() => {
     AOS.refresh();
+    let active = true;
+    fetchProducts().then((prods) => {
+      if (active) setFlashDeals(prods.filter((p) => p.type === "flash-deal"));
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (

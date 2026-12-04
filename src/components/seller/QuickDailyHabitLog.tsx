@@ -14,7 +14,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import Swal from "sweetalert2";
-import { formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
 import { saveDailyHabitLog } from "@/services/database";
 

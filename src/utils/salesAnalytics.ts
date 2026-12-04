@@ -1,5 +1,5 @@
 import type { DailySalesPoint, HourlyTrafficPoint, Product } from "@/types";
-import { formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 
 /**
  * Mesin analisis penjualan & simulasi AI untuk dashboard UMKM.

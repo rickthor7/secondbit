@@ -12,18 +12,23 @@ import {
   TrendingUp,
   Leaf,
 } from "lucide-react";
-import { orders as fallbackOrders, formatPrice, getProductById } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
-import { fetchBuyerOrders } from "@/services/database";
-import type { Order } from "@/types";
+import { fetchBuyerOrders, fetchProducts } from "@/services/database";
+import type { Order, Product } from "@/types";
 
 export default function BuyerDashboard() {
   const { profile } = useAuth();
-  const [orders, setOrders] = useState<Order[]>(fallbackOrders);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
 
   useEffect(() => {
     let active = true;
-    fetchBuyerOrders(profile?.id).then((data) => {
+    fetchProducts().then((prods) => {
+      if (active) setProducts(prods);
+    });
+    if (!profile?.id) return () => { active = false; };
+    fetchBuyerOrders(profile.id).then((data) => {
       if (active) setOrders(data);
     });
     return () => {
@@ -31,8 +36,8 @@ export default function BuyerDashboard() {
     };
   }, [profile?.id]);
 
-  const firstName = profile?.name?.split(" ")[0] || "Ahmad";
-  const avatarInitial = (profile?.name?.charAt(0) || "A").toUpperCase();
+  const firstName = profile?.name?.split(" ")[0] || "Pembeli";
+  const avatarInitial = (profile?.name?.charAt(0) || "P").toUpperCase();
 
   const activeOrders = orders.filter((o) => o.status !== "completed" && o.status !== "cancelled");
   const completedOrders = orders.filter((o) => o.status === "completed");
@@ -44,7 +49,7 @@ export default function BuyerDashboard() {
 
   const savedAmount = completedOrders.reduce((sum, order) => {
     const orderSaving = order.products.reduce((total, item) => {
-      const product = getProductById(item.productId);
+      const product = products.find((p) => p.id === item.productId);
       if (!product?.originalPrice) return total;
       return total + (product.originalPrice - item.price) * item.quantity;
     }, 0);

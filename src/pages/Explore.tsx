@@ -5,7 +5,8 @@ import AOS from "aos";
 
 import ProductCard from "@/components/shared/ProductCard";
 import CategoryPills from "@/components/shared/CategoryPills";
-import { products, categories } from "@/data/mockData";
+import { fetchCategories, fetchProducts } from "@/services/database";
+import type { Category, Product } from "@/types";
 
 export default function Explore() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -14,6 +15,8 @@ export default function Explore() {
   const qParam = searchParams.get("q") || "";
   const sortParam = searchParams.get("sort") || "popular";
 
+  const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [searchQuery, setSearchQuery] = useState(qParam);
   const [sortBy, setSortBy] = useState(sortParam);
   const [minRating, setMinRating] = useState(false);
@@ -21,6 +24,15 @@ export default function Explore() {
 
   useEffect(() => {
     AOS.refresh();
+    let active = true;
+    Promise.all([fetchProducts(), fetchCategories()]).then(([prods, cats]) => {
+      if (!active) return;
+      setProducts(prods);
+      setCategories(cats);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   useEffect(() => {

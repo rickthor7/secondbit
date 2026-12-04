@@ -6,14 +6,14 @@ import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import DataTable, { type DataColumn } from "@/components/dashboard/DataTable";
 import StatusPill from "@/components/dashboard/StatusPill";
-import { adminModules, type AdminModuleKey, type ModuleRow } from "@/data/adminModules";
-import { formatPrice } from "@/data/mockData";
+import { adminModules, type AdminModuleKey, type ModuleRow, type ModuleStat } from "@/data/adminModules";
+import { formatPrice } from "@/utils/format";
 import {
   fetchAdminUsers,
-  fetchBuyerOrders,
+  fetchAllOrdersForAdmin,
+  fetchAllSettlementsForAdmin,
   fetchProducts,
   fetchReviews,
-  fetchSellerSettlements,
   fetchUMKMList,
   updateUserRoleAndStatus,
 } from "@/services/database";
@@ -40,12 +40,14 @@ function fmtDate(val: string): string {
 export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
   const config = adminModules[moduleKey];
   const [rows, setRows] = useState<ModuleRow[]>(config.rows);
+  const [stats, setStats] = useState<ModuleStat[]>(config.stats);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
 
   useEffect(() => {
     let active = true;
     setRows(adminModules[moduleKey].rows);
+    setStats(adminModules[moduleKey].stats);
     setSearchQuery("");
     setStatusFilter("all");
 
@@ -53,6 +55,12 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
       if (moduleKey === "users") {
         const users = await fetchAdminUsers();
         if (!active) return;
+        setStats((prev) => [
+          { ...prev[0], value: String(users.length) },
+          { ...prev[1], value: String(users.filter((u) => u.role === "buyer" && u.status === "Aktif").length) },
+          { ...prev[2], value: String(users.filter((u) => u.role === "seller").length) },
+          { ...prev[3], value: String(users.filter((u) => u.status === "Ditangguhkan").length) },
+        ]);
         setRows(
           users.map((user) => ({
             id: user.id,
@@ -68,6 +76,12 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
       } else if (moduleKey === "umkm") {
         const umkms = await fetchUMKMList();
         if (!active) return;
+        setStats((prev) => [
+          { ...prev[0], value: String(umkms.length) },
+          { ...prev[1], value: String(umkms.filter((u) => u.isOpen).length) },
+          { ...prev[2], value: String(umkms.filter((u) => u.isMVP).length) },
+          { ...prev[3], value: String(umkms.reduce((s, u) => s + u.totalProducts, 0)) },
+        ]);
         setRows(
           umkms.map((u) => ({
             id: u.id,
@@ -83,6 +97,12 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
       } else if (moduleKey === "products") {
         const prods = await fetchProducts();
         if (!active) return;
+        setStats((prev) => [
+          { ...prev[0], value: String(prods.length) },
+          { ...prev[1], value: `${prods.reduce((s, p) => s + p.stock, 0)} porsi` },
+          { ...prev[2], value: String(prods.filter((p) => p.type === "flash-deal").length) },
+          { ...prev[3], value: String(prods.filter((p) => p.type === "surplus").length) },
+        ]);
         setRows(
           prods.map((p) => ({
             id: p.id,
@@ -99,8 +119,14 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
           }))
         );
       } else if (moduleKey === "transactions") {
-        const orders = await fetchBuyerOrders();
+        const orders = await fetchAllOrdersForAdmin();
         if (!active) return;
+        setStats((prev) => [
+          { ...prev[0], value: String(orders.length) },
+          { ...prev[1], value: formatPrice(orders.reduce((s, o) => s + o.totalPrice, 0)) },
+          { ...prev[2], value: String(orders.filter((o) => o.status === "completed").length) },
+          { ...prev[3], value: String(orders.filter((o) => o.status === "ready_for_pickup").length) },
+        ]);
         setRows(
           orders.map((o) => ({
             id: o.id,
@@ -117,8 +143,16 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
           }))
         );
       } else if (moduleKey === "settlements") {
-        const settlements = await fetchSellerSettlements();
+        const settlements = await fetchAllSettlementsForAdmin();
         if (!active) return;
+        const disbursedList = settlements.filter((s) => s.status === "Dicairkan");
+        const disbursedSum = disbursedList.reduce((s, x) => s + x.amount, 0);
+        setStats((prev) => [
+          { ...prev[0], value: String(settlements.length) },
+          { ...prev[1], value: formatPrice(disbursedSum) },
+          { ...prev[2], value: String(settlements.filter((s) => s.status !== "Dicairkan").length) },
+          { ...prev[3], value: formatPrice(Math.round(disbursedSum / Math.max(disbursedList.length, 1))) },
+        ]);
         setRows(
           settlements.map((s) => ({
             id: s.id,
@@ -137,6 +171,14 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
       } else if (moduleKey === "reviews") {
         const [revs, prods] = await Promise.all([fetchReviews(), fetchProducts()]);
         if (!active) return;
+        const avg = revs.length ? revs.reduce((s, r) => s + r.rating, 0) / revs.length : 0;
+        const five = revs.filter((r) => r.rating === 5).length;
+        setStats((prev) => [
+          { ...prev[0], value: String(revs.length) },
+          { ...prev[1], value: avg.toFixed(1) },
+          { ...prev[2], value: String(five) },
+          { ...prev[3], value: String(revs.length - five) },
+        ]);
         setRows(
           revs.map((rev) => {
             const prod = prods.find((p) => p.id === rev.productId);
@@ -480,7 +522,7 @@ export default function AdminModulePage({ moduleKey }: AdminModulePageProps) {
 
         {/* Stats */}
         <div className="admin-stats-4-grid">
-          {config.stats.map((stat) => (
+          {stats.map((stat) => (
             <StatCard
               key={stat.label}
               label={stat.label}

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   ChevronRight,
@@ -25,26 +25,36 @@ import ProductCard from "@/components/shared/ProductCard";
 import UMKMCard from "@/components/shared/UMKMCard";
 import CountdownTimer from "@/components/shared/CountdownTimer";
 import { showSecondBitIntroModal } from "@/utils/showSecondBitIntroModal";
-import {
-  categories,
-  banners,
-  getFlashDealProducts,
-  getBestSellerProducts,
-  getSurplusProducts,
-  getBundleProducts,
-  getHiddenGemUMKM,
-} from "@/data/mockData";
+import { banners } from "@/data/banners";
+import { fetchCategories, fetchProducts, fetchUMKMList } from "@/services/database";
+import type { Category, Product, UMKM } from "@/types";
 
 export default function Home() {
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [umkmList, setUmkmList] = useState<UMKM[]>([]);
+
   useEffect(() => {
     AOS.init({ duration: 600, once: true, offset: 60 });
+    let active = true;
+    Promise.all([fetchCategories(), fetchProducts(), fetchUMKMList()]).then(
+      ([cats, prods, umkms]) => {
+        if (!active) return;
+        setCategories(cats);
+        setProducts(prods);
+        setUmkmList(umkms);
+      }
+    );
+    return () => {
+      active = false;
+    };
   }, []);
 
-  const flashDeals = getFlashDealProducts();
-  const bestSellers = getBestSellerProducts();
-  const surplusProducts = getSurplusProducts();
-  const bundleProducts = getBundleProducts();
-  const hiddenGems = getHiddenGemUMKM();
+  const flashDeals = products.filter((p) => p.type === "flash-deal");
+  const bestSellers = products.filter((p) => p.isBestSeller);
+  const surplusProducts = products.filter((p) => p.type === "surplus");
+  const bundleProducts = products.filter((p) => p.type === "bundle" || p.isBundle);
+  const hiddenGems = umkmList.filter((u) => u.isHiddenGem);
 
   return (
     <main>

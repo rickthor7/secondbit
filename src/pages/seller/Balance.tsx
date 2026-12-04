@@ -7,9 +7,14 @@ import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import DataTable, { type DataColumn } from "@/components/dashboard/DataTable";
 import StatusPill from "@/components/dashboard/StatusPill";
-import { settlementHistory as initialSettlements, formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
-import { fetchSellerSettlements } from "@/services/database";
+import {
+  createSettlementRequest,
+  fetchSellerOrders,
+  fetchSellerSettlements,
+  fetchSellerUMKM,
+} from "@/services/database";
 import type { Settlement } from "@/types";
 
 function formatDate(value: string): string {
@@ -52,18 +57,34 @@ const columns: DataColumn<Settlement>[] = [
 
 export default function SellerBalance() {
   const { profile } = useAuth();
-  const [balance, setBalance] = useState(1250000);
-  const [settlements, setSettlements] = useState<Settlement[]>(initialSettlements);
+  const [umkmId, setUmkmId] = useState<string | null>(profile?.umkmId ?? null);
+  const [balance, setBalance] = useState(0);
+  const [settlements, setSettlements] = useState<Settlement[]>([]);
 
   useEffect(() => {
     let active = true;
-    fetchSellerSettlements(profile?.umkmId || "u1").then((data) => {
-      if (active) setSettlements(data);
+    fetchSellerUMKM(profile?.id, profile?.umkmId).then(async (shop) => {
+      if (!active || !shop) return;
+      setUmkmId(shop.id);
+      const [stls, ords] = await Promise.all([
+        fetchSellerSettlements(shop.id),
+        fetchSellerOrders(shop.id),
+      ]);
+      if (!active) return;
+      setSettlements(stls);
+      const completedTotal = ords
+        .filter((o) => o.status === "Selesai")
+        .reduce((sum, o) => sum + o.total, 0);
+      const settledTotal = stls.reduce((sum, s) => sum + s.amount, 0);
+      const waitingAmount = stls
+        .filter((s) => s.status === "Menunggu")
+        .reduce((sum, s) => sum + s.amount, 0);
+      setBalance(Math.max(waitingAmount, completedTotal - settledTotal, 0));
     });
     return () => {
       active = false;
     };
-  }, [profile?.umkmId]);
+  }, [profile?.id, profile?.umkmId]);
 
   const withdrawn = settlements
     .filter((item) => item.status === "Dicairkan")
@@ -73,7 +94,7 @@ export default function SellerBalance() {
     .reduce((sum, item) => sum + item.amount, 0);
 
   const withdraw = async () => {
-    if (balance <= 0) {
+    if (balance <= 0 || !umkmId) {
       await Swal.fire({
         icon: "info",
         title: "Saldo kosong",
@@ -101,21 +122,24 @@ export default function SellerBalance() {
 
     if (!result.isConfirmed) return;
 
-    const newSettlement: Settlement = {
-      id: `STL-${Date.now().toString().slice(-4)}`,
-      date: new Date().toISOString().slice(0, 10),
-      amount: balance,
-      status: "Diproses",
-      method: "BCA •••• 8821",
-    };
+    const req = await createSettlementRequest(umkmId, balance, "BCA •••• 8821");
+    if (!req.ok || !req.settlement) {
+      await Swal.fire({
+        icon: "error",
+        title: "Gagal mengajukan pencairan",
+        text: req.error || "Terjadi kesalahan.",
+        confirmButtonColor: "#EE4D2D",
+      });
+      return;
+    }
 
-    setSettlements((current) => [newSettlement, ...current]);
+    setSettlements((current) => [req.settlement!, ...current]);
     setBalance(0);
 
     await Swal.fire({
       icon: "success",
       title: "Pencairan diajukan",
-      text: `${formatPrice(newSettlement.amount)} sedang diproses ke rekening BCA •••• 8821.`,
+      text: `${formatPrice(req.settlement.amount)} sedang diproses ke rekening BCA •••• 8821.`,
       confirmButtonColor: "#EE4D2D",
     });
   };

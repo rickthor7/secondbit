@@ -1,13 +1,36 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Leaf, Package, Wallet, Droplets, Award, ArrowRight } from "lucide-react";
 import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
-import { orders, formatPrice, getProductById } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchBuyerOrders, fetchProducts } from "@/services/database";
+import type { Order, Product } from "@/types";
 
 const NEXT_BADGE = 10;
 
 export default function BuyerImpact() {
+  const { profile } = useAuth();
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchProducts().then((prods) => {
+      if (active) setProducts(prods);
+    });
+    if (profile?.id) {
+      fetchBuyerOrders(profile.id).then((data) => {
+        if (active) setOrders(data);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [profile?.id]);
+
   const completed = orders.filter((order) => order.status === "completed");
 
   const portions = completed.reduce(
@@ -17,7 +40,7 @@ export default function BuyerImpact() {
 
   const saved = completed.reduce((sum, order) => {
     const orderSaving = order.products.reduce((total, item) => {
-      const product = getProductById(item.productId);
+      const product = products.find((p) => p.id === item.productId);
       if (!product?.originalPrice) return total;
       return total + (product.originalPrice - item.price) * item.quantity;
     }, 0);

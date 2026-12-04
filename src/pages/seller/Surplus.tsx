@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   Leaf,
@@ -17,18 +17,53 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import StatusPill from "@/components/dashboard/StatusPill";
+import { formatPrice, getDiscountPercent } from "@/utils/format";
+import { useAuth } from "@/hooks/useAuth";
 import {
-  sellerSurplus as initialSurplus,
-  sellerSurplusBundles as initialBundles,
-  formatPrice,
-  getDiscountPercent,
-} from "@/data/mockData";
-import type { SurplusItem, SurplusBundle } from "@/types";
+  createSellerProduct,
+  createSurplusBundle,
+  fetchSellerProducts,
+  fetchSellerSurplusBundles,
+  fetchSellerUMKM,
+} from "@/services/database";
+import type { SurplusItem, SurplusBundle, UMKM } from "@/types";
 
 export default function SellerSurplus() {
+  const { profile } = useAuth();
+  const [umkm, setUmkm] = useState<UMKM | null>(null);
   const [activeTab, setActiveTab] = useState<"standalone" | "bundle">("standalone");
-  const [items, setItems] = useState<SurplusItem[]>(initialSurplus);
-  const [bundles, setBundles] = useState<SurplusBundle[]>(initialBundles);
+  const [items, setItems] = useState<SurplusItem[]>([]);
+  const [bundles, setBundles] = useState<SurplusBundle[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchSellerUMKM(profile?.id, profile?.umkmId).then(async (shop) => {
+      if (!active || !shop) return;
+      setUmkm(shop);
+      const [prods, bnds] = await Promise.all([
+        fetchSellerProducts(shop.id),
+        fetchSellerSurplusBundles(shop.id),
+      ]);
+      if (!active) return;
+      setItems(
+        prods
+          .filter((p) => p.type === "surplus")
+          .map((p) => ({
+            id: p.id,
+            name: p.name,
+            portions: p.stock,
+            originalPrice: p.originalPrice ?? p.price,
+            price: p.price,
+            pickupWindow: p.pickupTime || "Hari ini 17:00 - 19:00",
+            status: p.stock > 0 ? "Aktif" : "Habis",
+          }))
+      );
+      setBundles(bnds);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.umkmId]);
 
   const active = items.filter((item) => item.status === "Aktif");
   const activePortions = active.reduce((sum, item) => sum + item.portions, 0);
@@ -90,17 +125,34 @@ export default function SellerSurplus() {
       price: number;
     };
 
-    const newItem: SurplusItem = {
-      id: `SRP-${String(items.length + 1).padStart(3, "0")}`,
-      name: data.name,
-      portions: data.portions,
-      originalPrice: data.original,
-      price: data.price,
-      pickupWindow: "Hari ini 17:00 - 19:00",
-      status: "Aktif",
-    };
+    if (!umkm) return;
 
-    setItems((current) => [newItem, ...current]);
+    const created = await createSellerProduct({
+      umkmId: umkm.id,
+      umkmName: umkm.name,
+      name: data.name,
+      price: data.price,
+      originalPrice: data.original,
+      stock: data.portions,
+      category: umkm.category || "Nasi & Lauk",
+      type: "surplus",
+      pickupTime: "Hari ini 17:00 - 19:00",
+      maxSurplusPerUser: 2,
+      surplusPolicyNote: "Fair Rescue: Maksimal 2 porsi per user per hari demi melindungi margin warung mitra.",
+    });
+
+    if (created.ok && created.product) {
+      const newItem: SurplusItem = {
+        id: created.product.id,
+        name: created.product.name,
+        portions: created.product.stock,
+        originalPrice: created.product.originalPrice ?? data.original,
+        price: created.product.price,
+        pickupWindow: created.product.pickupTime || "Hari ini 17:00 - 19:00",
+        status: "Aktif",
+      };
+      setItems((current) => [newItem, ...current]);
+    }
 
     await Swal.fire({
       icon: "success",
@@ -169,10 +221,10 @@ export default function SellerSurplus() {
       bundlePrice: number;
     };
 
-    const marginRate = Math.round((data.bundlePrice / data.normalPrice) * 100);
+    if (!umkm) return;
 
-    const newBundle: SurplusBundle = {
-      id: `BND-${String(bundles.length + 1).padStart(3, "0")}`,
+    const createdBundle = await createSurplusBundle({
+      umkmId: umkm.id,
       name: data.name,
       regularItem: data.regularItem,
       surplusItem: data.surplusItem,
@@ -180,11 +232,11 @@ export default function SellerSurplus() {
       bundlePrice: data.bundlePrice,
       normalPrice: data.normalPrice,
       portions: data.portions,
-      status: "Aktif",
-      marginProtectionRate: `~${marginRate}% Margin Terlindungi`,
-    };
+    });
 
-    setBundles((curr) => [newBundle, ...curr]);
+    if (createdBundle.ok && createdBundle.bundle) {
+      setBundles((curr) => [createdBundle.bundle!, ...curr]);
+    }
 
     await Swal.fire({
       icon: "success",

@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { Star, Clock, MapPin, Plus, Flame } from "lucide-react";
 import Swal from "sweetalert2";
 import type { Product } from "@/types";
-import { formatPrice, getDiscountPercent } from "@/data/mockData";
+import { formatPrice, getDiscountPercent } from "@/utils/format";
 
 interface ProductCardProps {
   product: Product;

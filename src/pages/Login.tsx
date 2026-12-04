@@ -4,6 +4,7 @@ import { Mail, Lock, Eye, EyeOff, ShoppingBag, Store, ShieldCheck, CheckCircle2,
 import Swal from "sweetalert2";
 import logoImg from "@/assets/images/logo.jpg";
 import { getRoleHomePath, useAuth } from "@/hooks/useAuth";
+import { supabase } from "@/lib/supabase";
 
 type RoleType = "buyer" | "seller" | "admin";
 
@@ -14,8 +15,7 @@ interface RoleOption {
   desc: string;
   icon: typeof ShoppingBag;
   targetPath: string;
-  demoEmail: string;
-  demoPass: string;
+  placeholderEmail: string;
 }
 
 const ROLES: RoleOption[] = [
@@ -26,8 +26,7 @@ const ROLES: RoleOption[] = [
     desc: "Pesan & selamatkan makanan",
     icon: ShoppingBag,
     targetPath: "/buyer",
-    demoEmail: "buyer@secondbit.com",
-    demoPass: "buyer123",
+    placeholderEmail: "nama@email.com",
   },
   {
     value: "seller",
@@ -36,8 +35,7 @@ const ROLES: RoleOption[] = [
     desc: "Kelola menu & pesanan",
     icon: Store,
     targetPath: "/seller",
-    demoEmail: "seller@secondbit.com",
-    demoPass: "seller123",
+    placeholderEmail: "toko@email.com",
   },
   {
     value: "admin",
@@ -46,8 +44,7 @@ const ROLES: RoleOption[] = [
     desc: "Audit sistem & mitra",
     icon: ShieldCheck,
     targetPath: "/admin",
-    demoEmail: "admin@secondbit.com",
-    demoPass: "admin123",
+    placeholderEmail: "admin@secondbit.com",
   },
 ];
 
@@ -56,32 +53,66 @@ export default function Login() {
   const location = useLocation();
   const { signIn, isSupabaseReady } = useAuth();
   const [role, setRole] = useState<RoleType>("buyer");
-  const [email, setEmail] = useState("buyer@secondbit.com");
-  const [password, setPassword] = useState("buyer123");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
 
   const activeRoleConfig = ROLES.find((r) => r.value === role) || ROLES[0];
 
-  const handleRoleChange = (newRole: RoleType) => {
-    setRole(newRole);
-    const targetConfig = ROLES.find((r) => r.value === newRole);
-    if (targetConfig) {
-      setEmail(targetConfig.demoEmail);
-      setPassword(targetConfig.demoPass);
+  const handleForgotPassword = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    if (!supabase) {
+      Swal.fire({
+        icon: "error",
+        title: "Layanan Tidak Tersedia",
+        text: "Koneksi Supabase belum terkonfigurasi.",
+        confirmButtonColor: "#EE4D2D",
+      });
+      return;
     }
-  };
 
-  const handleUseDemo = () => {
-    setEmail(activeRoleConfig.demoEmail);
-    setPassword(activeRoleConfig.demoPass);
+    const result = await Swal.fire({
+      title: "Reset Password",
+      text: "Masukkan alamat email akun SecondBit kamu untuk menerima tautan reset password.",
+      input: "email",
+      inputValue: email,
+      inputPlaceholder: "nama@email.com",
+      showCancelButton: true,
+      confirmButtonText: "Kirim Tautan Reset",
+      cancelButtonText: "Batal",
+      confirmButtonColor: "#EE4D2D",
+    });
+
+    if (!result.isConfirmed || !result.value) return;
+
+    const { error } = await supabase.auth.resetPasswordForEmail(String(result.value).trim(), {
+      redirectTo: `${window.location.origin}/login`,
+    });
+
+    if (error) {
+      Swal.fire({
+        icon: "error",
+        title: "Gagal Mengirim",
+        text: error.message,
+        confirmButtonColor: "#EE4D2D",
+      });
+      return;
+    }
+
+    Swal.fire({
+      icon: "success",
+      title: "Email Reset Terkirim",
+      text: `Silakan periksa inbox atau folder spam ${result.value}.`,
+      confirmButtonColor: "#EE4D2D",
+    });
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
-    const result = await signIn(email, password, role);
+    const result = await signIn(email, password);
     setLoading(false);
 
     if (result.error || !result.profile) {
@@ -151,7 +182,7 @@ export default function Login() {
             Masuk ke SecondBit
           </h1>
           <p style={{ fontSize: 13.5, color: "var(--muted)", marginTop: 4 }}>
-            Pilih role akun kamu untuk masuk ke dashboard yang sesuai
+            Masuk dengan akun terdaftar untuk mengakses dashboard kamu
           </p>
           <div
             style={{
@@ -163,15 +194,15 @@ export default function Login() {
               borderRadius: "var(--radius-full)",
               fontSize: 11,
               fontWeight: 600,
-              backgroundColor: isSupabaseReady ? "rgba(38, 170, 108, 0.12)" : "rgba(245, 158, 11, 0.12)",
-              color: isSupabaseReady ? "var(--success)" : "#D97706",
+              backgroundColor: isSupabaseReady ? "rgba(38, 170, 108, 0.12)" : "rgba(239, 68, 68, 0.12)",
+              color: isSupabaseReady ? "var(--success)" : "var(--destructive)",
             }}
           >
             <Database size={12} />
             <span>
               {isSupabaseReady
                 ? "Terhubung ke Supabase Auth & Database"
-                : "Mode Demo Lokal (.env Supabase belum diisi)"}
+                : "Konfigurasi Supabase belum tersedia"}
             </span>
           </div>
         </div>
@@ -189,7 +220,7 @@ export default function Login() {
               marginBottom: 10,
             }}
           >
-            Pilih Role Akun
+            Portal Role Akun
           </label>
           <div
             style={{
@@ -205,7 +236,7 @@ export default function Login() {
                 <button
                   key={r.value}
                   type="button"
-                  onClick={() => handleRoleChange(r.value)}
+                  onClick={() => setRole(r.value)}
                   style={{
                     position: "relative",
                     display: "flex",
@@ -285,46 +316,6 @@ export default function Login() {
               );
             })}
           </div>
-
-          {/* Quick Info & Demo Account Pill */}
-          <div
-            style={{
-              marginTop: 12,
-              padding: "10px 14px",
-              backgroundColor: "var(--surface)",
-              borderRadius: "var(--radius-md)",
-              border: "1px dashed var(--border)",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 8,
-            }}
-          >
-            <div style={{ fontSize: 12, color: "var(--foreground)" }}>
-              🎯 Target: <b>{activeRoleConfig.targetPath}</b>
-              <span style={{ color: "var(--muted)", marginLeft: 6 }}>
-                ({activeRoleConfig.desc})
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={handleUseDemo}
-              title="Isi form dengan akun demo role ini"
-              style={{
-                fontSize: 11,
-                fontWeight: 600,
-                color: "var(--primary)",
-                background: "var(--primary-light)",
-                border: "none",
-                borderRadius: "var(--radius-full)",
-                padding: "3px 10px",
-                cursor: "pointer",
-                whiteSpace: "nowrap",
-              }}
-            >
-              Isi Demo
-            </button>
-          </div>
         </div>
 
         {/* Form */}
@@ -356,7 +347,7 @@ export default function Login() {
               <input
                 className="input"
                 type="email"
-                placeholder={activeRoleConfig.demoEmail}
+                placeholder={activeRoleConfig.placeholderEmail}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 style={{ paddingLeft: 42 }}
@@ -419,15 +410,7 @@ export default function Login() {
             <div style={{ textAlign: "right", marginTop: 8 }}>
               <a
                 href="#"
-                onClick={(e) => {
-                  e.preventDefault();
-                  Swal.fire({
-                    icon: "info",
-                    title: "Lupa Password?",
-                    text: `Gunakan akun demo: ${activeRoleConfig.demoEmail} / ${activeRoleConfig.demoPass}`,
-                    confirmButtonColor: "#EE4D2D",
-                  });
-                }}
+                onClick={handleForgotPassword}
                 style={{ fontSize: 12.5, color: "var(--primary)", fontWeight: 500 }}
               >
                 Lupa Password?
@@ -439,7 +422,7 @@ export default function Login() {
           <button
             className="btn btn-primary btn-lg"
             type="submit"
-            disabled={loading}
+            disabled={loading || !isSupabaseReady}
             style={{
               width: "100%",
               display: "flex",
@@ -449,7 +432,7 @@ export default function Login() {
               fontSize: 15,
             }}
           >
-            <span>Masuk ke Dashboard {activeRoleConfig.label}</span>
+            <span>{loading ? "Memproses..." : "Masuk ke Dashboard"}</span>
             <ArrowRight size={17} />
           </button>
         </form>

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Package, Boxes, Star, TrendingUp, Plus, Pencil } from "lucide-react";
 import Swal from "sweetalert2";
@@ -6,11 +6,29 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import StatusPill from "@/components/dashboard/StatusPill";
-import { getProductsByUMKM, formatPrice } from "@/data/mockData";
-import type { Product } from "@/types";
+import { formatPrice } from "@/utils/format";
+import { useAuth } from "@/hooks/useAuth";
+import { createSellerProduct, fetchSellerProducts, fetchSellerUMKM } from "@/services/database";
+import type { Product, UMKM } from "@/types";
 
 export default function SellerProducts() {
-  const [items, setItems] = useState<Product[]>(() => getProductsByUMKM("u1"));
+  const { profile } = useAuth();
+  const [umkm, setUmkm] = useState<UMKM | null>(null);
+  const [items, setItems] = useState<Product[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchSellerUMKM(profile?.id, profile?.umkmId).then((shop) => {
+      if (!active || !shop) return;
+      setUmkm(shop);
+      fetchSellerProducts(shop.id).then((prods) => {
+        if (active) setItems(prods);
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id, profile?.umkmId]);
 
   const totalStock = items.reduce((sum, product) => sum + product.stock, 0);
   const averageRating = items.length
@@ -19,6 +37,16 @@ export default function SellerProducts() {
   const totalSold = items.reduce((sum, product) => sum + product.soldCount, 0);
 
   const addProduct = async () => {
+    if (!umkm) {
+      await Swal.fire({
+        icon: "info",
+        title: "Profil Toko Belum Tersedia",
+        text: "Pastikan akun mitra kamu sudah terhubung ke data UMKM di Supabase.",
+        confirmButtonColor: "#EE4D2D",
+      });
+      return;
+    }
+
     const result = await Swal.fire({
       title: "Tambah Produk",
       html: `
@@ -58,30 +86,31 @@ export default function SellerProducts() {
       stock: number;
     };
 
-    const newProduct: Product = {
-      id: `local-${Date.now()}`,
+    const created = await createSellerProduct({
+      umkmId: umkm.id,
+      umkmName: umkm.name,
       name,
-      slug: name.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
-      description: "Produk baru Warung Bu Siti.",
       price,
-      image: "/images/foods/nasi_pecel.jpg",
-      category: "Nasi & Lauk",
-      rating: 0,
-      ratingCount: 0,
-      soldCount: 0,
-      umkmId: "u1",
-      umkmName: "Warung Bu Siti",
-      type: "normal",
       stock,
-      shelfLife: "6 jam",
-    };
+      category: umkm.category || "Nasi & Lauk",
+    });
 
-    setItems((current) => [newProduct, ...current]);
+    if (!created.ok || !created.product) {
+      await Swal.fire({
+        icon: "error",
+        title: "Gagal Menambah Produk",
+        text: created.error || "Terjadi kesalahan saat menyimpan ke database.",
+        confirmButtonColor: "#EE4D2D",
+      });
+      return;
+    }
+
+    setItems((current) => [created.product!, ...current]);
 
     await Swal.fire({
       icon: "success",
       title: "Produk ditambahkan",
-      text: `${name} sudah tampil di halaman toko (data demo di sesi ini).`,
+      text: `${name} sudah tersimpan di database dan tampil di halaman toko.`,
       confirmButtonColor: "#EE4D2D",
     });
   };
@@ -109,7 +138,7 @@ export default function SellerProducts() {
         <PageHeader
           kicker="Kelola Toko"
           title="Produk Saya"
-          description="Atur harga, stok, dan ketersediaan menu Warung Bu Siti."
+          description={`Atur harga, stok, dan ketersediaan menu ${umkm?.name || profile?.shopName || "toko kamu"}.`}
           actions={
             <>
               <Link to="/seller/surplus" className="btn btn-outline">

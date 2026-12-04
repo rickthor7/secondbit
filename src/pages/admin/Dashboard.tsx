@@ -26,7 +26,7 @@ import {
   Layers,
 } from "lucide-react";
 import Swal from "sweetalert2";
-import { formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 import {
   fetchActivityLogs,
   fetchPendingUMKMApplications,
@@ -52,45 +52,6 @@ interface PendingUMKM {
   estSurplus: string;
 }
 
-const INITIAL_PENDING_UMKM: PendingUMKM[] = [
-  {
-    id: "umkm-req-1",
-    name: "Warung Nasi Gandul Bu Endang",
-    category: "Nasi & Lauk",
-    owner: "Endang Sulastri",
-    phone: "0812-3456-7890",
-    address: "Jl. Ketintang Madya No. 4A, Surabaya",
-    submittedAt: "10 menit lalu",
-    nib: "0220108761234",
-    docs: "KTP & NIB Valid",
-    estSurplus: "5-10 porsi/hari",
-  },
-  {
-    id: "umkm-req-2",
-    name: "Geprek Sambal Korek Mas Dwi",
-    category: "Ayam & Bebek",
-    owner: "Dwi Prasetyo",
-    phone: "0813-9876-5432",
-    address: "Jl. Ketintang Baru VI/12, Surabaya",
-    submittedAt: "35 menit lalu",
-    nib: "0220104459871",
-    docs: "KTP & Foto Dapur Higienis",
-    estSurplus: "8-15 porsi/hari",
-  },
-  {
-    id: "umkm-req-3",
-    name: "Es Cincau Hijau Organik",
-    category: "Minuman",
-    owner: "Siti Aminah",
-    phone: "0857-1122-3344",
-    address: "Depan Kampus UNESA Ketintang, Surabaya",
-    submittedAt: "2 jam lalu",
-    nib: "0220107761122",
-    docs: "KTP & Sertifikasi Halal",
-    estSurplus: "10 cup/hari",
-  },
-];
-
 interface ActivityEvent {
   id: string;
   action: string;
@@ -100,21 +61,13 @@ interface ActivityEvent {
   tag: string;
 }
 
-const INITIAL_ACTIVITIES: ActivityEvent[] = [
-  { id: "1", action: "UMKM baru mendaftar", detail: "Warung Nasi Gandul Bu Endang", time: "10 menit lalu", color: "var(--info)", tag: "Pendaftaran" },
-  { id: "2", action: "Transaksi QR Pickup Selesai", detail: "Order SB-127 — Rp45.000 di Warung Bu Siti", time: "14 menit lalu", color: "var(--success)", tag: "Transaksi" },
-  { id: "3", action: "Review Bintang 5 Masuk", detail: "Mahasiswa memberi rating 5 untuk Bakso Pak Darmo", time: "30 menit lalu", color: "var(--warning)", tag: "Ulasan" },
-  { id: "4", action: "Surplus Food Diselamatkan", detail: "4 porsi Nasi Pecel terjual sebelum warung tutup", time: "45 menit lalu", color: "var(--success)", tag: "Surplus" },
-  { id: "5", action: "Pengajuan Refund", detail: "Order SB-098 — Rp15.000 (menunggu review admin)", time: "1 jam lalu", color: "var(--destructive)", tag: "Refund" },
-];
-
 export default function AdminDashboard() {
   const [timeRange, setTimeRange] = useState<TimeRange>("month");
   const [chartMetric, setChartMetric] = useState<ChartMetric>("gmv");
   const [platformFee, setPlatformFee] = useState<number>(8); // 8% fee
-  const [totalUmkmCount, setTotalUmkmCount] = useState<number>(20);
-  const [pendingUmkmList, setPendingUmkmList] = useState<PendingUMKM[]>(INITIAL_PENDING_UMKM);
-  const [activities, setActivities] = useState<ActivityEvent[]>(INITIAL_ACTIVITIES);
+  const [totalUmkmCount, setTotalUmkmCount] = useState<number>(0);
+  const [pendingUmkmList, setPendingUmkmList] = useState<PendingUMKM[]>([]);
+  const [activities, setActivities] = useState<ActivityEvent[]>([]);
   const [activityFilter, setActivityFilter] = useState<string>("all");
   const [isRefreshingFeed, setIsRefreshingFeed] = useState<boolean>(false);
   const [activeHoverBar, setActiveHoverBar] = useState<number | null>(null);
@@ -128,10 +81,10 @@ export default function AdminDashboard() {
       fetchUMKMList(),
     ]).then(([apps, logs, fee, umkms]) => {
       if (!active) return;
-      if (apps.length > 0) setPendingUmkmList(apps);
-      if (logs.length > 0) setActivities(logs);
+      setPendingUmkmList(apps);
+      setActivities(logs);
       setPlatformFee(fee);
-      if (umkms.length > 0) setTotalUmkmCount(umkms.length);
+      setTotalUmkmCount(umkms.length);
     });
     return () => {
       active = false;

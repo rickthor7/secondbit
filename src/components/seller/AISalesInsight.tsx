@@ -18,12 +18,9 @@ import {
   AlertTriangle,
   type LucideIcon,
 } from "lucide-react";
-import {
-  formatPrice,
-  getProductsByUMKM,
-  sellerHourlyTraffic,
-  sellerWeeklySales,
-} from "@/data/mockData";
+import type { HourlyTrafficPoint } from "@/types";
+import { formatPrice } from "@/utils/format";
+import { fetchProductsByUMKM, fetchSellerSalesAnalytics } from "@/services/database";
 import {
   analyzeSales,
   ACADEMIC_SEASONS,
@@ -74,6 +71,8 @@ function formatRelativeTime(date: Date, now: number): string {
 
 export default function AISalesInsight({ umkmId, defaultExpanded = false }: AISalesInsightProps) {
   const [analysis, setAnalysis] = useState<SalesAnalysis | null>(null);
+  const [hourlyTraffic, setHourlyTraffic] = useState<HourlyTrafficPoint[]>([]);
+  const [weeklyCount, setWeeklyCount] = useState<number>(7);
   const [loading, setLoading] = useState(true);
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [now, setNow] = useState(() => Date.now());
@@ -88,22 +87,30 @@ export default function AISalesInsight({ umkmId, defaultExpanded = false }: AISa
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
 
       setLoading(true);
-      timerRef.current = window.setTimeout(() => {
-        setAnalysis(
-          analyzeSales({
-            daily: sellerWeeklySales,
-            hourly: sellerHourlyTraffic,
-            products: getProductsByUMKM(umkmId),
-            factors: {
-              academic,
-              weather,
-            },
-          })
-        );
-        setLoading(false);
-        setNow(Date.now());
-        timerRef.current = null;
-      }, 500);
+      Promise.all([
+        fetchSellerSalesAnalytics(umkmId),
+        fetchProductsByUMKM(umkmId),
+      ])
+        .then(([analytics, prods]) => {
+          setHourlyTraffic(analytics.hourly);
+          setWeeklyCount(analytics.weekly7d.length);
+          setAnalysis(
+            analyzeSales({
+              daily: analytics.weekly7d,
+              hourly: analytics.hourly,
+              products: prods,
+              factors: {
+                academic,
+                weather,
+              },
+            })
+          );
+          setLoading(false);
+          setNow(Date.now());
+        })
+        .catch(() => {
+          setLoading(false);
+        });
     },
     [umkmId, academicSeason, weatherType]
   );
@@ -505,11 +512,11 @@ export default function AISalesInsight({ umkmId, defaultExpanded = false }: AISa
                       Jam Tersibuk Toko
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-                      {[...sellerHourlyTraffic]
+                      {[...hourlyTraffic]
                         .sort((a, b) => b.orders - a.orders)
                         .slice(0, 4)
                         .map((slot) => {
-                          const maxOrders = Math.max(...sellerHourlyTraffic.map((s) => s.orders));
+                          const maxOrders = Math.max(...hourlyTraffic.map((s) => s.orders));
                           return (
                             <div key={slot.hour} style={{ display: "flex", alignItems: "center", gap: 8 }}>
                               <span
@@ -626,7 +633,7 @@ export default function AISalesInsight({ umkmId, defaultExpanded = false }: AISa
                 }}
               >
                 <ShieldCheck size={13} style={{ color: "var(--success)" }} />
-                Dihitung dari {sellerWeeklySales.length} hari historis + kalender akademik UNESA & cuaca Surabaya
+                Dihitung dari {weeklyCount} hari historis + kalender akademik UNESA & cuaca Surabaya
               </span>
 
               <button

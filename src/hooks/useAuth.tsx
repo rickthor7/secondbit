@@ -48,7 +48,7 @@ interface AuthContextValue {
   loading: boolean;
   isAuthenticated: boolean;
   isSupabaseReady: boolean;
-  signIn: (email: string, password: string, fallbackRole?: UserRole) => Promise<AuthActionResult>;
+  signIn: (email: string, password: string) => Promise<AuthActionResult>;
   signUp: (payload: SignUpPayload) => Promise<AuthActionResult>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<UserProfile | null>;
@@ -56,46 +56,7 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-const LOCAL_AUTH_KEY = "secondbit-auth";
-
-function readLocalDemoProfile(): UserProfile | null {
-  try {
-    const raw = localStorage.getItem(LOCAL_AUTH_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as {
-      id?: string;
-      email?: string;
-      role?: UserRole;
-      name?: string;
-      shopName?: string;
-      isLoggedIn?: boolean;
-    };
-    if (!parsed || !parsed.role) return null;
-    const role: UserRole =
-      parsed.role === "admin" || parsed.role === "seller" || parsed.role === "buyer"
-        ? parsed.role
-        : "buyer";
-
-    return {
-      id: parsed.id || `demo-${role}`,
-      email: parsed.email || `${role}@secondbit.com`,
-      name:
-        parsed.name ||
-        (role === "buyer"
-          ? "Ahmad Rizky"
-          : role === "seller"
-          ? "Warung Bu Siti"
-          : "Super Admin SecondBit"),
-      role,
-      status: "Aktif",
-      campusArea: "UNESA Ketintang",
-      shopName: parsed.shopName || (role === "seller" ? "Warung Bu Siti" : null),
-      umkmId: role === "seller" ? "u1" : null,
-    };
-  } catch {
-    return null;
-  }
-}
+const LEGACY_LOCAL_AUTH_KEY = "secondbit-auth";
 
 export function getRoleHomePath(role: UserRole): string {
   switch (role) {
@@ -111,9 +72,7 @@ export function getRoleHomePath(role: UserRole): string {
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
-  const [profile, setProfile] = useState<UserProfile | null>(() =>
-    isSupabaseConfigured ? null : readLocalDemoProfile()
-  );
+  const [profile, setProfile] = useState<UserProfile | null>(null);
   const [loading, setLoading] = useState<boolean>(isSupabaseConfigured);
 
   const loadSupabaseProfile = useCallback(async (authUser: User): Promise<UserProfile | null> => {
@@ -144,7 +103,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         .select("id")
         .eq("owner_id", authUser.id)
         .maybeSingle();
-      umkmId = umkmRow?.id ?? "u1";
+      umkmId = umkmRow?.id ?? null;
     }
 
     const resolvedProfile: UserProfile = {
@@ -166,32 +125,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ordersCount: profileRow?.orders_count ?? 0,
     };
 
-    // Sinkronkan ringkasan ke localStorage agar komponen utilitas non-hook tetap terbaca
-    try {
-      localStorage.setItem(
-        LOCAL_AUTH_KEY,
-        JSON.stringify({
-          id: resolvedProfile.id,
-          email: resolvedProfile.email,
-          role: resolvedProfile.role,
-          name: resolvedProfile.name,
-          shopName: resolvedProfile.shopName,
-          isLoggedIn: true,
-        })
-      );
-    } catch {
-      // ignore storage errors
-    }
-
     setProfile(resolvedProfile);
     return resolvedProfile;
   }, []);
 
   const refreshProfile = useCallback(async (): Promise<UserProfile | null> => {
     if (!isSupabaseConfigured || !supabase) {
-      const local = readLocalDemoProfile();
-      setProfile(local);
-      return local;
+      setProfile(null);
+      return null;
     }
     const { data } = await supabase.auth.getUser();
     if (!data.user) {
@@ -202,6 +143,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadSupabaseProfile]);
 
   useEffect(() => {
+    try {
+      localStorage.removeItem(LEGACY_LOCAL_AUTH_KEY);
+    } catch {
+      // ignore storage errors
+    }
+
     if (!isSupabaseConfigured || !supabase) {
       setLoading(false);
       return;
@@ -219,7 +166,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           await loadSupabaseProfile(data.session.user);
         } else {
           setProfile(null);
-          localStorage.removeItem(LOCAL_AUTH_KEY);
         }
         if (mounted) setLoading(false);
       })
@@ -236,7 +182,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         void loadSupabaseProfile(nextSession.user);
       } else {
         setProfile(null);
-        localStorage.removeItem(LOCAL_AUTH_KEY);
       }
     });
 
@@ -247,34 +192,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [loadSupabaseProfile]);
 
   const signIn = useCallback(
-    async (email: string, password: string, fallbackRole: UserRole = "buyer"): Promise<AuthActionResult> => {
+    async (email: string, password: string): Promise<AuthActionResult> => {
       if (!isSupabaseConfigured || !supabase) {
-        const demoProfile: UserProfile = {
-          id: `demo-${fallbackRole}`,
-          email: email || `${fallbackRole}@secondbit.com`,
-          name:
-            fallbackRole === "buyer"
-              ? "Ahmad Rizky"
-              : fallbackRole === "seller"
-              ? "Warung Bu Siti (Mitra)"
-              : "Super Admin SecondBit",
-          role: fallbackRole,
-          status: "Aktif",
-          campusArea: "UNESA Ketintang",
-          shopName: fallbackRole === "seller" ? "Warung Bu Siti" : null,
-          umkmId: fallbackRole === "seller" ? "u1" : null,
+        return {
+          profile: null,
+          error: "Koneksi Supabase belum dikonfigurasi.",
         };
-
-        localStorage.setItem(
-          LOCAL_AUTH_KEY,
-          JSON.stringify({
-            ...demoProfile,
-            isLoggedIn: true,
-            loginAt: new Date().toISOString(),
-          })
-        );
-        setProfile(demoProfile);
-        return { profile: demoProfile };
       }
 
       const { data, error } = await supabase.auth.signInWithPassword({
@@ -313,27 +236,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const { email, password, name, role, phone, shopName } = payload;
 
       if (!isSupabaseConfigured || !supabase) {
-        const demoProfile: UserProfile = {
-          id: `demo-${role}-${Date.now()}`,
-          email,
-          name: role === "seller" ? shopName || name : name,
-          phone: phone || null,
-          role,
-          status: "Aktif",
-          campusArea: "UNESA Ketintang",
-          shopName: role === "seller" ? shopName || name : null,
-          umkmId: role === "seller" ? "u1" : null,
+        return {
+          profile: null,
+          error: "Koneksi Supabase belum dikonfigurasi.",
         };
-        localStorage.setItem(
-          LOCAL_AUTH_KEY,
-          JSON.stringify({
-            ...demoProfile,
-            isLoggedIn: true,
-            loginAt: new Date().toISOString(),
-          })
-        );
-        setProfile(demoProfile);
-        return { profile: demoProfile };
       }
 
       const displayName = role === "seller" ? shopName?.trim() || name.trim() : name.trim();
@@ -359,7 +265,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return { profile: null, error: "Registrasi gagal diproses." };
       }
 
-      // Jika langsung mendapat session (email confirmation nonaktif), buat data UMKM & log pengajuan
       if (data.session) {
         setSession(data.session);
         setUser(data.user);
@@ -406,7 +311,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
     }
-    localStorage.removeItem(LOCAL_AUTH_KEY);
+    try {
+      localStorage.removeItem(LEGACY_LOCAL_AUTH_KEY);
+    } catch {
+      // ignore storage errors
+    }
     setSession(null);
     setUser(null);
     setProfile(null);

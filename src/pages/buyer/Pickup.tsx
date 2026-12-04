@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { MapPin, Clock, CheckCircle2, QrCode, Info } from "lucide-react";
 import Swal from "sweetalert2";
@@ -5,7 +6,10 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import Panel from "@/components/dashboard/Panel";
 import QrTicket from "@/components/dashboard/QrTicket";
 import StatusPill from "@/components/dashboard/StatusPill";
-import { orders, formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
+import { useAuth } from "@/hooks/useAuth";
+import { confirmBuyerPickup, fetchBuyerOrders } from "@/services/database";
+import type { Order } from "@/types";
 
 const PICKUP_STEPS = [
   "Datang ke outlet sesuai jam pickup yang tertera.",
@@ -14,6 +18,20 @@ const PICKUP_STEPS = [
 ];
 
 export default function BuyerPickup() {
+  const { profile } = useAuth();
+  const [orders, setOrders] = useState<Order[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    if (!profile?.id) return () => { active = false; };
+    fetchBuyerOrders(profile.id).then((data) => {
+      if (active) setOrders(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, [profile?.id]);
+
   const pickupOrders = orders.filter((order) =>
     ["ready_for_pickup", "paid"].includes(order.status)
   );
@@ -32,6 +50,10 @@ export default function BuyerPickup() {
     });
 
     if (result.isConfirmed) {
+      await confirmBuyerPickup(orderNumber);
+      setOrders((prev) =>
+        prev.map((o) => (o.orderNumber === orderNumber ? { ...o, status: "completed" } : o))
+      );
       await Swal.fire({
         icon: "success",
         title: "Terima kasih!",
@@ -195,8 +217,7 @@ export default function BuyerPickup() {
                 }}
               >
                 <Info size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-                QR ini hanya contoh visual untuk demo. Di versi produksi, kode akan dibuat unik per
-                pesanan dan diverifikasi oleh sistem kasir.
+                Kode pickup dibuat unik per pesanan dan diverifikasi oleh penjual saat serah terima di outlet.
               </div>
             </div>
           </Panel>

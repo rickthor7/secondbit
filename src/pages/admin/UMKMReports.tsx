@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
@@ -21,17 +21,24 @@ import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
 import StatusPill from "@/components/dashboard/StatusPill";
-import {
-  getStoredReports,
-  saveReports,
-  type UMKMReportData,
-} from "@/utils/showReportUMKMModal";
+import { type UMKMReportData } from "@/utils/showReportUMKMModal";
+import { fetchUMKMReports, updateUMKMReportStatus } from "@/services/database";
 
 export default function AdminUMKMReports() {
-  const [reports, setReports] = useState<UMKMReportData[]>(() => getStoredReports());
+  const [reports, setReports] = useState<UMKMReportData[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [statusFilter, setStatusFilter] = useState("all");
   const [selectedCategory, setSelectedCategory] = useState("all");
+
+  useEffect(() => {
+    let active = true;
+    fetchUMKMReports().then((data) => {
+      if (active) setReports(data);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const filteredReports = useMemo(() => {
     return reports.filter((rep) => {
@@ -125,18 +132,19 @@ export default function AdminUMKMReports() {
     });
   };
 
-  const updateReportStatus = (reportId: string, newStatus: UMKMReportData["status"], note: string) => {
-    const updated = reports.map((r) =>
-      r.id === reportId
-        ? {
-            ...r,
-            status: newStatus,
-            resolutionNote: note,
-          }
-        : r
+  const updateReportStatus = async (reportId: string, newStatus: UMKMReportData["status"], note: string) => {
+    await updateUMKMReportStatus(reportId, newStatus, note);
+    setReports((prev) =>
+      prev.map((r) =>
+        r.id === reportId
+          ? {
+              ...r,
+              status: newStatus,
+              resolutionNote: note,
+            }
+          : r
+      )
     );
-    setReports(updated);
-    saveReports(updated);
 
     Swal.fire({
       icon: "success",

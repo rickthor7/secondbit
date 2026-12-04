@@ -13,10 +13,15 @@ import {
   Leaf,
   ShieldCheck,
 } from "lucide-react";
-import { formatPrice, sellerOrders as fallbackSellerOrders, sellerSalesHistory, umkmList } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
-import { fetchSellerOrders, fetchSellerUMKM } from "@/services/database";
-import type { SellerOrder, UMKM } from "@/types";
+import {
+  fetchSellerOrders,
+  fetchSellerSalesAnalytics,
+  fetchSellerSettlements,
+  fetchSellerUMKM,
+} from "@/services/database";
+import type { DailySalesPoint, SellerOrder, UMKM } from "@/types";
 import QuickDailyHabitLog from "@/components/seller/QuickDailyHabitLog";
 import AISalesInsight from "@/components/seller/AISalesInsight";
 import RevenueTrendChart from "@/components/seller/RevenueTrendChart";
@@ -24,18 +29,32 @@ import StatusPill from "@/components/dashboard/StatusPill";
 
 export default function SellerDashboard() {
   const { profile } = useAuth();
-  const [umkm, setUmkm] = useState<UMKM>(umkmList[0]);
-  const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>(fallbackSellerOrders);
+  const [umkm, setUmkm] = useState<UMKM | null>(null);
+  const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>([]);
+  const [salesHistory, setSalesHistory] = useState<DailySalesPoint[]>([]);
+  const [availableBalance, setAvailableBalance] = useState<number>(0);
 
   useEffect(() => {
     let active = true;
-    const targetUmkmId = profile?.umkmId || "u1";
-    fetchSellerUMKM(profile?.id, targetUmkmId).then((shop) => {
-      if (!active) return;
+    fetchSellerUMKM(profile?.id, profile?.umkmId).then(async (shop) => {
+      if (!active || !shop) return;
       setUmkm(shop);
-      fetchSellerOrders(shop.id).then((orders) => {
-        if (active) setSellerOrders(orders);
-      });
+      const [orders, analytics, settlements] = await Promise.all([
+        fetchSellerOrders(shop.id),
+        fetchSellerSalesAnalytics(shop.id),
+        fetchSellerSettlements(shop.id),
+      ]);
+      if (!active) return;
+      setSellerOrders(orders);
+      setSalesHistory(analytics.history30d);
+      const completedTotal = orders
+        .filter((o) => o.status === "Selesai")
+        .reduce((sum, o) => sum + o.total, 0);
+      const settledTotal = settlements.reduce((sum, s) => sum + s.amount, 0);
+      const waitingAmount = settlements
+        .filter((s) => s.status === "Menunggu")
+        .reduce((sum, s) => sum + s.amount, 0);
+      setAvailableBalance(Math.max(waitingAmount, completedTotal - settledTotal, 0));
     });
     return () => {
       active = false;
@@ -45,6 +64,7 @@ export default function SellerDashboard() {
   const pendingOrders = sellerOrders.filter(
     (order) => order.status === "Baru Dibayar" || order.status === "Siap Pickup"
   );
+  const todayStats = salesHistory[salesHistory.length - 1];
 
   return (
     <main style={{ minHeight: "80vh", backgroundColor: "var(--surface)" }}>
@@ -74,12 +94,12 @@ export default function SellerDashboard() {
               🏪
             </div>
             <div>
-              <h1 style={{ fontSize: 20, fontWeight: 700 }}>{umkm.name || profile?.shopName || "Warung Bu Siti"}</h1>
+              <h1 style={{ fontSize: 20, fontWeight: 700 }}>{umkm?.name || profile?.shopName || profile?.name || "Toko UMKM"}</h1>
               <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, opacity: 0.8 }}>
-                <span className="badge badge-mvp" style={{ fontSize: 10 }}>{umkm.isMVP ? "Mitra MVP" : "Mitra UMKM"}</span>
+                <span className="badge badge-mvp" style={{ fontSize: 10 }}>{umkm?.isMVP ? "Mitra MVP" : "Mitra UMKM"}</span>
                 <span>•</span>
                 <Star size={12} fill="#FFD700" stroke="#FFD700" />
-                <span>{umkm.rating} ({umkm.ratingCount} ulasan)</span>
+                <span>{umkm?.rating ?? 0} ({umkm?.ratingCount ?? 0} ulasan)</span>
               </div>
             </div>
           </div>
@@ -99,10 +119,10 @@ export default function SellerDashboard() {
           }}
         >
           {[
-            { label: "Penjualan Hari Ini", value: formatPrice(450000), icon: DollarSign, color: "var(--success)", change: "+12%" },
-            { label: "Pesanan Masuk", value: "8", icon: ShoppingBag, color: "var(--primary)", change: "+3" },
-            { label: "Porsi Terjual", value: "32", icon: TrendingUp, color: "var(--info)", change: "+15%" },
-            { label: "Surplus Rescue", value: "5", icon: Leaf, color: "var(--success)", change: "terselamatkan" },
+            { label: "Penjualan Hari Ini", value: formatPrice(todayStats?.revenue ?? 0), icon: DollarSign, color: "var(--success)", change: "hari ini" },
+            { label: "Pesanan Masuk", value: String(pendingOrders.length), icon: ShoppingBag, color: "var(--primary)", change: "perlu diproses" },
+            { label: "Porsi Terjual", value: String(todayStats?.portions ?? 0), icon: TrendingUp, color: "var(--info)", change: "hari ini" },
+            { label: "Surplus Rescue", value: String(todayStats?.surplus ?? 0), icon: Leaf, color: "var(--success)", change: "terselamatkan" },
           ].map(({ label, value, icon: Icon, color, change }) => (
             <div
               key={label}
@@ -132,12 +152,12 @@ export default function SellerDashboard() {
 
         {/* AI Sales Analysis dengan Kalender Akademik & Cuaca */}
         <div id="seller-ai" className="dash-section">
-          <AISalesInsight umkmId="u1" />
+          {umkm?.id && <AISalesInsight umkmId={umkm.id} />}
         </div>
 
         {/* Tren omzet interaktif */}
         <div id="seller-trend" className="dash-section" style={{ marginBottom: 24 }}>
-          <RevenueTrendChart data={sellerSalesHistory} />
+          <RevenueTrendChart data={salesHistory} />
         </div>
 
         {/* Quick Actions */}
@@ -261,7 +281,7 @@ export default function SellerDashboard() {
           }}
         >
           <div style={{ fontSize: 13, opacity: 0.8, marginBottom: 4 }}>Saldo Tersedia</div>
-          <div style={{ fontSize: 28, fontWeight: 800, marginBottom: 12 }}>{formatPrice(1250000)}</div>
+          <div style={{ fontSize: 28, fontWeight: 800, marginBottom: 12 }}>{formatPrice(availableBalance)}</div>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
             <Link
               to="/seller/balance"

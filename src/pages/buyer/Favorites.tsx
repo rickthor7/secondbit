@@ -1,12 +1,35 @@
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Heart, Package, Wallet, ArrowRight } from "lucide-react";
 import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import ProductCard from "@/components/shared/ProductCard";
-import { products, favoriteProductIds, formatPrice } from "@/data/mockData";
+import { formatPrice } from "@/utils/format";
+import { useAuth } from "@/hooks/useAuth";
+import { fetchFavoriteProductIds, fetchProducts } from "@/services/database";
+import type { Product } from "@/types";
 
 export default function BuyerFavorites() {
-  const favorites = products.filter((product) => favoriteProductIds.includes(product.id));
+  const { profile } = useAuth();
+  const [products, setProducts] = useState<Product[]>([]);
+  const [favoriteIds, setFavoriteIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    fetchProducts().then((prods) => {
+      if (active) setProducts(prods);
+    });
+    if (profile?.id) {
+      fetchFavoriteProductIds(profile.id).then((ids) => {
+        if (active) setFavoriteIds(ids);
+      });
+    }
+    return () => {
+      active = false;
+    };
+  }, [profile?.id]);
+
+  const favorites = products.filter((product) => favoriteIds.includes(product.id));
   const cheapest = favorites.reduce(
     (min, product) => (product.price < min ? product.price : min),
     favorites[0]?.price ?? 0

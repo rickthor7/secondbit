@@ -3,14 +3,22 @@ import { Gem, MapPin, Award, Star, Compass } from "lucide-react";
 import AOS from "aos";
 
 import UMKMCard from "@/components/shared/UMKMCard";
-import { getHiddenGemUMKM } from "@/data/mockData";
+import { fetchUMKMList } from "@/services/database";
+import type { UMKM } from "@/types";
 
 export default function HiddenGem() {
-  const allHiddenGems = getHiddenGemUMKM();
+  const [allHiddenGems, setAllHiddenGems] = useState<UMKM[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("all");
 
   useEffect(() => {
     AOS.refresh();
+    let active = true;
+    fetchUMKMList().then((umkms) => {
+      if (active) setAllHiddenGems(umkms.filter((u) => u.isHiddenGem));
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   const categories = ["all", ...Array.from(new Set(allHiddenGems.map((u) => u.category)))];
