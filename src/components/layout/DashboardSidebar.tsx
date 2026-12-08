@@ -50,8 +50,9 @@ export default function DashboardSidebar({
     });
 
     if (result.isConfirmed) {
+      const isAdminPortal = location.pathname.startsWith("/admin");
       await signOut();
-      navigate("/login");
+      navigate(isAdminPortal ? "/admin/login" : "/login");
     }
   };
 

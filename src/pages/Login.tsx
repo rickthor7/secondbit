@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Mail, Lock, Eye, EyeOff, ShoppingBag, Store, ShieldCheck, CheckCircle2, ArrowRight, Database } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, ShoppingBag, Store, CheckCircle2, ArrowRight, Database } from "lucide-react";
 import Swal from "sweetalert2";
 import logoImg from "@/assets/images/logo.jpg";
 import { getRoleHomePath, useAuth } from "@/hooks/useAuth";
 import { supabase } from "@/lib/supabase";
 
-type RoleType = "buyer" | "seller" | "admin";
+type RoleType = "buyer" | "seller";
 
 interface RoleOption {
   value: RoleType;
@@ -37,21 +37,12 @@ const ROLES: RoleOption[] = [
     targetPath: "/seller",
     placeholderEmail: "toko@email.com",
   },
-  {
-    value: "admin",
-    label: "Admin",
-    badge: "Super Admin",
-    desc: "Audit sistem & mitra",
-    icon: ShieldCheck,
-    targetPath: "/admin",
-    placeholderEmail: "admin@secondbit.com",
-  },
 ];
 
 export default function Login() {
   const navigate = useNavigate();
   const location = useLocation();
-  const { signIn, isSupabaseReady } = useAuth();
+  const { signIn, signOut, isSupabaseReady } = useAuth();
   const [role, setRole] = useState<RoleType>("buyer");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -126,6 +117,17 @@ export default function Login() {
     }
 
     const actualRole = result.profile.role;
+    if (actualRole === "admin") {
+      await signOut();
+      Swal.fire({
+        icon: "error",
+        title: "Login Gagal",
+        text: "Akun tidak ditemukan pada portal Pembeli atau Mitra UMKM.",
+        confirmButtonColor: "#EE4D2D",
+      });
+      return;
+    }
+
     const roleLabel = ROLES.find((r) => r.value === actualRole)?.label || actualRole;
     const fromPath = (location.state as { from?: string } | null)?.from;
     const targetPath =
@@ -225,7 +227,7 @@ export default function Login() {
           <div
             style={{
               display: "grid",
-              gridTemplateColumns: "repeat(3, 1fr)",
+              gridTemplateColumns: "repeat(2, 1fr)",
               gap: 10,
             }}
           >

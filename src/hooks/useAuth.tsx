@@ -36,7 +36,6 @@ export interface SignUpPayload {
 
 interface AuthActionResult {
   profile: UserProfile | null;
-  requiresEmailVerification?: boolean;
   error?: string;
 }
 
@@ -231,9 +230,43 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [loadSupabaseProfile]
   );
 
+  const provisionSellerRecords = useCallback(
+    async (userId: string, name: string, phone?: string, shopName?: string) => {
+      if (!supabase) return;
+      const slugBase = (shopName || name || "umkm")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-|-$/g, "");
+      const uniqueSuffix = userId.slice(0, 6);
+
+      await supabase.from("umkm").insert({
+        owner_id: userId,
+        name: shopName?.trim() || name.trim(),
+        slug: `${slugBase}-${uniqueSuffix}`,
+        description: "Mitra UMKM baru SecondBit di sekitar kampus.",
+        category: "Nasi & Lauk",
+        address: "Area Kampus UNESA Ketintang, Surabaya",
+        status: "Aktif",
+      });
+
+      await supabase.from("umkm_applications").insert({
+        user_id: userId,
+        name: shopName?.trim() || name.trim(),
+        category: "Nasi & Lauk",
+        owner_name: name.trim(),
+        phone: phone?.trim() || "-",
+        address: "Area Kampus UNESA Ketintang, Surabaya",
+        docs: "Registrasi Online",
+        status: "approved",
+      });
+    },
+    []
+  );
+
   const signUp = useCallback(
     async (payload: SignUpPayload): Promise<AuthActionResult> => {
       const { email, password, name, role, phone, shopName } = payload;
+      const safeRole: "buyer" | "seller" = role === "seller" ? "seller" : "buyer";
 
       if (!isSupabaseConfigured || !supabase) {
         return {
@@ -242,69 +275,109 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
       }
 
-      const displayName = role === "seller" ? shopName?.trim() || name.trim() : name.trim();
+      const trimmedEmail = email.trim().toLowerCase();
+      const displayName =
+        safeRole === "seller" ? shopName?.trim() || name.trim() : name.trim();
 
-      const { data, error } = await supabase.auth.signUp({
-        email: email.trim(),
-        password,
-        options: {
-          data: {
-            name: displayName,
-            role,
-            phone: phone?.trim() || null,
-            shop_name: role === "seller" ? shopName?.trim() || name.trim() : null,
-          },
-        },
-      });
+      let signedInUser: User | null = null;
+      let signedInSession: Session | null = null;
+      let shouldFallbackClientSignUp = false;
 
-      if (error) {
-        return { profile: null, error: error.message };
+      try {
+        const apiRes = await fetch("/api/register", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: trimmedEmail,
+            password,
+            name: name.trim(),
+            role: safeRole,
+            phone: phone?.trim() || "",
+            shopName: shopName?.trim() || "",
+          }),
+        });
+
+        const apiData = (await apiRes.json()) as {
+          ok?: boolean;
+          error?: string;
+          code?: string;
+        };
+
+        if (apiRes.ok) {
+          const { data: loginData, error: loginError } =
+            await supabase.auth.signInWithPassword({
+              email: trimmedEmail,
+              password,
+            });
+
+          if (loginError || !loginData.user || !loginData.session) {
+            return {
+              profile: null,
+              error: loginError?.message || "Akun berhasil dibuat, namun gagal masuk otomatis.",
+            };
+          }
+
+          signedInUser = loginData.user;
+          signedInSession = loginData.session;
+        } else if (apiRes.status === 503 && apiData.code === "MISSING_SECRET_KEY") {
+          shouldFallbackClientSignUp = true;
+        } else if (apiRes.status === 404) {
+          shouldFallbackClientSignUp = true;
+        } else {
+          return {
+            profile: null,
+            error: apiData.error || "Registrasi gagal diproses.",
+          };
+        }
+      } catch {
+        shouldFallbackClientSignUp = true;
       }
 
-      if (!data.user) {
+      if (shouldFallbackClientSignUp) {
+        const { data, error } = await supabase.auth.signUp({
+          email: trimmedEmail,
+          password,
+          options: {
+            data: {
+              name: displayName,
+              role: safeRole,
+              phone: phone?.trim() || null,
+              shop_name: safeRole === "seller" ? shopName?.trim() || name.trim() : null,
+            },
+          },
+        });
+
+        if (error) {
+          return { profile: null, error: error.message };
+        }
+
+        if (!data.user || !data.session) {
+          return {
+            profile: null,
+            error:
+              "Pendaftaran membutuhkan auto-confirm aktif. Tambahkan SUPABASE_SECRET_KEY di Vercel atau matikan 'Confirm email' di Supabase Auth.",
+          };
+        }
+
+        signedInUser = data.user;
+        signedInSession = data.session;
+      }
+
+      if (!signedInUser || !signedInSession) {
         return { profile: null, error: "Registrasi gagal diproses." };
       }
 
-      if (data.session) {
-        setSession(data.session);
-        setUser(data.user);
+      setSession(signedInSession);
+      setUser(signedInUser);
 
-        if (role === "seller") {
-          const slugBase = (shopName || name || "umkm")
-            .toLowerCase()
-            .replace(/[^a-z0-9]+/g, "-")
-            .replace(/^-|-$/g, "");
-          const uniqueSuffix = data.user.id.slice(0, 6);
-
-          await supabase.from("umkm").insert({
-            owner_id: data.user.id,
-            name: shopName?.trim() || name.trim(),
-            slug: `${slugBase}-${uniqueSuffix}`,
-            description: "Mitra UMKM baru SecondBit di sekitar kampus.",
-            category: "Nasi & Lauk",
-            address: "Area Kampus UNESA Ketintang, Surabaya",
-            status: "Menunggu Verifikasi",
-          });
-
-          await supabase.from("umkm_applications").insert({
-            user_id: data.user.id,
-            name: shopName?.trim() || name.trim(),
-            category: "Nasi & Lauk",
-            owner_name: name.trim(),
-            phone: phone?.trim() || "-",
-            address: "Area Kampus UNESA Ketintang, Surabaya",
-            docs: "Registrasi Online",
-            status: "pending",
-          });
-        }
-
-        const loaded = await loadSupabaseProfile(data.user);
-        return { profile: loaded, requiresEmailVerification: false };
+      if (safeRole === "seller") {
+        await provisionSellerRecords(signedInUser.id, name, phone, shopName);
       }
 
-      return { profile: null, requiresEmailVerification: true };
+      const loaded = await loadSupabaseProfile(signedInUser);
+      return { profile: loaded };
     },
-    [loadSupabaseProfile]
+    [loadSupabaseProfile, provisionSellerRecords]
   );
 
   const signOut = useCallback(async () => {

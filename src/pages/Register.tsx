@@ -32,27 +32,12 @@ export default function Register() {
 
     setLoading(false);
 
-    if (result.error) {
+    if (result.error || !result.profile) {
       Swal.fire({
         icon: "error",
         title: "Registrasi Gagal",
-        text: result.error,
+        text: result.error || "Terjadi kesalahan saat mendaftarkan akun.",
         confirmButtonColor: "#EE4D2D",
-      });
-      return;
-    }
-
-    if (result.requiresEmailVerification) {
-      Swal.fire({
-        icon: "info",
-        title: "Verifikasi Email Diperlukan",
-        html: `<div style="font-size:13.5px; line-height:1.6; color:#475569;">
-          Kami telah mengirimkan tautan konfirmasi ke <b>${email}</b>.<br/>
-          Silakan cek inbox/spam Anda lalu masuk kembali melalui halaman Login.
-        </div>`,
-        confirmButtonColor: "#EE4D2D",
-      }).then(() => {
-        navigate("/login");
       });
       return;
     }
@@ -64,22 +49,24 @@ export default function Register() {
         <div style="font-size:13.5px; text-align:left; line-height:1.6; color:#475569;">
           ${
             role === "seller"
-              ? `<p>Selamat datang di keluarga Mitra SecondBit! Toko <strong>${shopName || name}</strong> langsung siap diverifikasi dan dapat mulai menjual surplus.</p>
+              ? `<p>Selamat datang di keluarga Mitra SecondBit! Toko <strong>${shopName || name}</strong> langsung aktif dan siap mulai berjualan.</p>
                  <div style="background:#F0FDF4; border:1px solid #BBF7D0; padding:10px; border-radius:8px; color:#16A34A; font-size:12.5px;">
                    ✓ Gratis biaya daftar (Rp 0)<br/>
-                   ✓ Akses instan ke Dashboard UMKM & Fitur Jurnal 30 Detik
+                   ✓ Akses instan ke Dashboard UMKM & Asisten AI
                  </div>`
-              : `<p>Selamat bergabung di SecondBit! Selamatkan makanan lezat dan nikmati diskon surplus hingga 70% di sekitar kampus.</p>`
+              : `<p>Selamat bergabung di SecondBit! Akun kamu langsung aktif dan siap menyelamatkan makanan lezat di sekitar kampus.</p>`
           }
         </div>
       `,
       confirmButtonColor: "#EE4D2D",
-      confirmButtonText: role === "seller" ? "Buka Dashboard Toko" : "Mulai Belanja",
+      confirmButtonText: role === "seller" ? "Masuk ke Dashboard UMKM" : "Masuk ke Dashboard Pembeli",
+      timer: 1400,
+      showConfirmButton: false,
     }).then(() => {
       if (role === "seller") {
-        navigate("/seller");
+        navigate("/seller", { replace: true });
       } else {
-        navigate("/buyer");
+        navigate("/buyer", { replace: true });
       }
     });
   };
@@ -334,7 +321,8 @@ export default function Register() {
               <input
                 className="input"
                 type={showPassword ? "text" : "password"}
-                placeholder="Minimal 8 karakter"
+                placeholder="Minimal 6 karakter"
+                minLength={6}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 style={{ paddingLeft: 42, paddingRight: 42 }}

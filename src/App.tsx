@@ -40,6 +40,7 @@ import SOPAndRiskMitigation from "@/pages/seller/SOPAndRiskMitigation";
 
 // Admin pages
 import AdminDashboard from "@/pages/admin/Dashboard";
+import AdminLogin from "@/pages/admin/AdminLogin";
 import AdminActivity from "@/pages/admin/Activity";
 import AdminReports from "@/pages/admin/Reports";
 import AdminUMKMReports from "@/pages/admin/UMKMReports";
@@ -101,6 +102,7 @@ function AppShell() {
           <Route path="/seller/balance" element={withLayout("seller", <SellerBalance />)} />
 
           {/* Admin */}
+          <Route path="/admin/login" element={<AdminLogin />} />
           <Route path="/admin" element={withLayout("admin", <AdminDashboard />)} />
           <Route path="/admin/dashboard" element={<Navigate to="/admin" replace />} />
           <Route path="/admin/activity" element={withLayout("admin", <AdminActivity />)} />
