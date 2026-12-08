@@ -15,12 +15,14 @@ import {
   CloudRain,
   Sun,
   GraduationCap,
-  AlertTriangle,
+  Send,
+  Bot,
   type LucideIcon,
 } from "lucide-react";
-import type { HourlyTrafficPoint } from "@/types";
+import type { HourlyTrafficPoint, Product } from "@/types";
 import { formatPrice } from "@/utils/format";
 import { fetchProductsByUMKM, fetchSellerSalesAnalytics } from "@/services/database";
+import { fetchLiveGeminiInsights, type LiveGeminiResult } from "@/services/ai";
 import {
   analyzeSales,
   ACADEMIC_SEASONS,
@@ -35,6 +37,8 @@ import {
 
 interface AISalesInsightProps {
   umkmId: string;
+  umkmName?: string;
+  umkmCategory?: string;
   defaultExpanded?: boolean;
 }
 
@@ -69,11 +73,28 @@ function formatRelativeTime(date: Date, now: number): string {
   return `${Math.floor(minutes / 60)} jam lalu`;
 }
 
-export default function AISalesInsight({ umkmId, defaultExpanded = false }: AISalesInsightProps) {
+const QUICK_PROMPTS = [
+  "Menu apa yang paling aman dibundle hari ini?",
+  "Berapa porsi masak ideal besok?",
+  "Tips kurangi food waste saat hujan",
+];
+
+export default function AISalesInsight({
+  umkmId,
+  umkmName,
+  umkmCategory,
+  defaultExpanded = false,
+}: AISalesInsightProps) {
   const [analysis, setAnalysis] = useState<SalesAnalysis | null>(null);
+  const [products, setProducts] = useState<Product[]>([]);
   const [hourlyTraffic, setHourlyTraffic] = useState<HourlyTrafficPoint[]>([]);
   const [weeklyCount, setWeeklyCount] = useState<number>(7);
   const [loading, setLoading] = useState(true);
+  const [aiLoading, setAiLoading] = useState(false);
+  const [gemini, setGemini] = useState<LiveGeminiResult | null>(null);
+  const [question, setQuestion] = useState("");
+  const [asking, setAsking] = useState(false);
+  const [customAnswer, setCustomAnswer] = useState<string | null>(null);
   const [expanded, setExpanded] = useState(defaultExpanded);
   const [now, setNow] = useState(() => Date.now());
   const timerRef = useRef<number | null>(null);
@@ -87,33 +108,65 @@ export default function AISalesInsight({ umkmId, defaultExpanded = false }: AISa
       if (timerRef.current !== null) window.clearTimeout(timerRef.current);
 
       setLoading(true);
+      setAiLoading(true);
       Promise.all([
         fetchSellerSalesAnalytics(umkmId),
         fetchProductsByUMKM(umkmId),
       ])
-        .then(([analytics, prods]) => {
+        .then(async ([analytics, prods]) => {
+          setProducts(prods);
           setHourlyTraffic(analytics.hourly);
           setWeeklyCount(analytics.weekly7d.length);
-          setAnalysis(
-            analyzeSales({
-              daily: analytics.weekly7d,
-              hourly: analytics.hourly,
-              products: prods,
-              factors: {
-                academic,
-                weather,
-              },
-            })
-          );
+          const computed = analyzeSales({
+            daily: analytics.weekly7d,
+            hourly: analytics.hourly,
+            products: prods,
+            factors: {
+              academic,
+              weather,
+            },
+          });
+          setAnalysis(computed);
           setLoading(false);
           setNow(Date.now());
+
+          const aiRes = await fetchLiveGeminiInsights({
+            umkmName,
+            umkmCategory,
+            analysis: computed,
+            products: prods,
+          });
+          setGemini(aiRes);
+          setAiLoading(false);
         })
         .catch(() => {
           setLoading(false);
+          setAiLoading(false);
         });
     },
-    [umkmId, academicSeason, weatherType]
+    [umkmId, umkmName, umkmCategory, academicSeason, weatherType]
   );
+
+  const handleAskAI = async (customPrompt?: string) => {
+    const q = (customPrompt ?? question).trim();
+    if (!q || !analysis || asking) return;
+    if (customPrompt) setQuestion(customPrompt);
+    setAsking(true);
+    const res = await fetchLiveGeminiInsights({
+      umkmName,
+      umkmCategory,
+      analysis,
+      products,
+      question: q,
+    });
+    setAsking(false);
+    if (res.ok && res.answer) {
+      setCustomAnswer(res.answer);
+      setGemini((prev) => ({ ...(prev ?? {}), ...res }));
+    } else {
+      setCustomAnswer(res.error || "Gagal mendapatkan jawaban dari Google Gemini AI.");
+    }
+  };
 
   useEffect(() => {
     runAnalysis();
@@ -228,26 +281,32 @@ export default function AISalesInsight({ umkmId, defaultExpanded = false }: AISa
         <div style={{ flex: 1, minWidth: 180 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <h3 style={{ fontSize: 15, fontWeight: 700, color: "var(--foreground)", margin: 0 }}>
-              Simulasi AI Penjualan & Prediksi Stok
+              Asisten AI UMKM & Prediksi Stok
             </h3>
             <span
               style={{
                 fontSize: 10,
                 fontWeight: 700,
                 letterSpacing: "0.4px",
-                padding: "2px 7px",
+                padding: "2px 8px",
                 borderRadius: "var(--radius-full)",
-                backgroundColor: "rgba(109, 90, 230, 0.14)",
-                color: "#6D5AE6",
+                backgroundColor: gemini?.ok
+                  ? "rgba(38, 170, 108, 0.14)"
+                  : "rgba(109, 90, 230, 0.14)",
+                color: gemini?.ok ? "var(--success)" : "#6D5AE6",
               }}
             >
-              FAKTOR KAMPUS + CUACA
+              {aiLoading
+                ? "MENGHUBUNGKAN GEMINI AI..."
+                : gemini?.ok
+                ? `LIVE • ${(gemini.model || "GEMINI").toUpperCase()}`
+                : "FAKTOR KAMPUS + CUACA"}
             </span>
           </div>
           <p style={{ fontSize: 12, color: "var(--muted)", margin: "3px 0 0" }}>
             {loading || !analysis
               ? "Menghitung proyeksi stok & risiko surplus…"
-              : `Model prediktif kawasan UNESA Ketintang • diperbarui ${formatRelativeTime(analysis.generatedAt, now)}`}
+              : `Analisis live ${umkmName || "toko"} • diperbarui ${formatRelativeTime(analysis.generatedAt, now)}`}
           </p>
         </div>
 
@@ -477,9 +536,161 @@ export default function AISalesInsight({ umkmId, defaultExpanded = false }: AISa
               ))}
             </div>
 
-            {/* Insight utama (termasuk rekomendasi simulasi) */}
+            {/* Live Google Gemini Summary & Strategy */}
+            {aiLoading && (
+              <div
+                style={{
+                  padding: "12px 14px",
+                  borderRadius: "var(--radius-lg)",
+                  backgroundColor: "rgba(109, 90, 230, 0.08)",
+                  border: "1px solid rgba(109, 90, 230, 0.2)",
+                  fontSize: 12.5,
+                  color: "var(--foreground)",
+                  marginBottom: 12,
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                }}
+              >
+                <Sparkles size={15} style={{ color: "#7C5CFF" }} />
+                <span>Google Gemini AI sedang menganalisis performa toko dan menyusun rekomendasi...</span>
+              </div>
+            )}
+
+            {!aiLoading && gemini && !gemini.ok && (
+              <div
+                style={{
+                  padding: "10px 14px",
+                  borderRadius: "var(--radius-lg)",
+                  backgroundColor: "var(--warning-light)",
+                  color: "var(--warning)",
+                  fontSize: 12,
+                  marginBottom: 12,
+                }}
+              >
+                <strong>Gemini AI belum aktif:</strong> {gemini.error || "Tambahkan GOOGLE_AI_API_KEY di Environment Variables Vercel."} Menampilkan kalkulasi kuantitatif otomatis.
+              </div>
+            )}
+
+            {!aiLoading && gemini?.ok && (
+              <div
+                style={{
+                  padding: "14px 16px",
+                  borderRadius: "var(--radius-lg)",
+                  background: "linear-gradient(135deg, rgba(124, 92, 255, 0.08) 0%, rgba(38, 170, 108, 0.06) 100%)",
+                  border: "1px solid rgba(124, 92, 255, 0.25)",
+                  marginBottom: 14,
+                  display: "flex",
+                  flexDirection: "column",
+                  gap: 8,
+                }}
+              >
+                <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12.5, fontWeight: 700, color: "#6D5AE6" }}>
+                  <Bot size={15} />
+                  <span>Ringkasan Strategis Google Gemini AI</span>
+                </div>
+                {gemini.summary && (
+                  <div style={{ fontSize: 12.5, lineHeight: 1.55, color: "var(--foreground)" }}>
+                    {gemini.summary}
+                  </div>
+                )}
+                {gemini.recommendedAction && (
+                  <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--foreground-secondary)" }}>
+                    <strong>Aksi Prioritas:</strong> {gemini.recommendedAction}
+                  </div>
+                )}
+                {gemini.surplusStrategy && (
+                  <div style={{ fontSize: 12, lineHeight: 1.5, color: "var(--success)" }}>
+                    <strong>Strategi Surplus:</strong> {gemini.surplusStrategy}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Insight utama (prioritaskan live Gemini jika tersedia) */}
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {analysis.insights.slice(0, 3).map(renderInsight)}
+              {(gemini?.ok && gemini.insights && gemini.insights.length > 0
+                ? gemini.insights
+                : analysis.insights.slice(0, 3)
+              ).map(renderInsight)}
+            </div>
+
+            {/* Interactive Ask Gemini AI */}
+            <div
+              style={{
+                marginTop: 14,
+                padding: "12px 14px",
+                borderRadius: "var(--radius-lg)",
+                backgroundColor: "var(--surface)",
+                border: "1px solid var(--border-light)",
+              }}
+            >
+              <div style={{ fontSize: 12, fontWeight: 700, color: "var(--foreground)", marginBottom: 8, display: "flex", alignItems: "center", gap: 6 }}>
+                <Sparkles size={13} style={{ color: "#7C5CFF" }} />
+                <span>Tanya Asisten AI Toko (Google Gemini)</span>
+              </div>
+              <div style={{ display: "flex", flexWrap: "wrap", gap: 6, marginBottom: 8 }}>
+                {QUICK_PROMPTS.map((promptText) => (
+                  <button
+                    key={promptText}
+                    type="button"
+                    disabled={asking}
+                    onClick={() => void handleAskAI(promptText)}
+                    style={{
+                      fontSize: 11,
+                      padding: "4px 10px",
+                      borderRadius: "var(--radius-full)",
+                      border: "1px solid var(--border)",
+                      backgroundColor: "var(--background)",
+                      color: "var(--foreground-secondary)",
+                      cursor: "pointer",
+                    }}
+                  >
+                    {promptText}
+                  </button>
+                ))}
+              </div>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  void handleAskAI();
+                }}
+                style={{ display: "flex", gap: 8 }}
+              >
+                <input
+                  type="text"
+                  className="input"
+                  value={question}
+                  onChange={(e) => setQuestion(e.target.value)}
+                  placeholder="Tanya strategi stok, harga bundle, atau prediksi besok..."
+                  style={{ fontSize: 12.5, padding: "8px 12px" }}
+                />
+                <button
+                  type="submit"
+                  className="btn btn-primary btn-sm"
+                  disabled={asking || !question.trim()}
+                  style={{ display: "inline-flex", alignItems: "center", gap: 6, whiteSpace: "nowrap" }}
+                >
+                  <Send size={13} />
+                  <span>{asking ? "Berpikir..." : "Tanya AI"}</span>
+                </button>
+              </form>
+              {customAnswer && (
+                <div
+                  style={{
+                    marginTop: 10,
+                    padding: "10px 12px",
+                    borderRadius: "var(--radius-md)",
+                    backgroundColor: "var(--background)",
+                    border: "1px solid var(--border)",
+                    fontSize: 12.5,
+                    lineHeight: 1.55,
+                    color: "var(--foreground)",
+                  }}
+                >
+                  <strong style={{ color: "#6D5AE6" }}>Jawaban Gemini AI:</strong> {customAnswer}
+                </div>
+              )}
             </div>
 
             {/* Detail analisis */}

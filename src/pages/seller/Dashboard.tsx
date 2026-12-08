@@ -30,6 +30,7 @@ import StatusPill from "@/components/dashboard/StatusPill";
 export default function SellerDashboard() {
   const { profile } = useAuth();
   const [umkm, setUmkm] = useState<UMKM | null>(null);
+  const [umkmLoaded, setUmkmLoaded] = useState(false);
   const [sellerOrders, setSellerOrders] = useState<SellerOrder[]>([]);
   const [salesHistory, setSalesHistory] = useState<DailySalesPoint[]>([]);
   const [availableBalance, setAvailableBalance] = useState<number>(0);
@@ -37,8 +38,10 @@ export default function SellerDashboard() {
   useEffect(() => {
     let active = true;
     fetchSellerUMKM(profile?.id, profile?.umkmId).then(async (shop) => {
-      if (!active || !shop) return;
+      if (!active) return;
       setUmkm(shop);
+      setUmkmLoaded(true);
+      if (!shop) return;
       const [orders, analytics, settlements] = await Promise.all([
         fetchSellerOrders(shop.id),
         fetchSellerSalesAnalytics(shop.id),
@@ -152,7 +155,13 @@ export default function SellerDashboard() {
 
         {/* AI Sales Analysis dengan Kalender Akademik & Cuaca */}
         <div id="seller-ai" className="dash-section">
-          {umkm?.id && <AISalesInsight umkmId={umkm.id} />}
+          {umkmLoaded && (
+            <AISalesInsight
+              umkmId={umkm?.id || ""}
+              umkmName={umkm?.name || profile?.shopName || profile?.name}
+              umkmCategory={umkm?.category}
+            />
+          )}
         </div>
 
         {/* Tren omzet interaktif */}

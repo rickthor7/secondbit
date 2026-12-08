@@ -10,7 +10,7 @@ import RevenueTrendChart from "@/components/seller/RevenueTrendChart";
 import { formatPrice } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
 import { fetchSellerSalesAnalytics, fetchSellerUMKM } from "@/services/database";
-import type { DailySalesPoint } from "@/types";
+import type { DailySalesPoint, UMKM } from "@/types";
 
 type SalesRow = DailySalesPoint & { id: string };
 
@@ -49,15 +49,18 @@ const columns: DataColumn<SalesRow>[] = [
 
 export default function SellerAnalytics() {
   const { profile } = useAuth();
-  const [umkmId, setUmkmId] = useState<string>("");
+  const [umkm, setUmkm] = useState<UMKM | null>(null);
+  const [umkmLoaded, setUmkmLoaded] = useState(false);
   const [weeklySales, setWeeklySales] = useState<DailySalesPoint[]>([]);
   const [salesHistory, setSalesHistory] = useState<DailySalesPoint[]>([]);
 
   useEffect(() => {
     let active = true;
     fetchSellerUMKM(profile?.id, profile?.umkmId).then(async (shop) => {
-      if (!active || !shop) return;
-      setUmkmId(shop.id);
+      if (!active) return;
+      setUmkm(shop);
+      setUmkmLoaded(true);
+      if (!shop) return;
       const analytics = await fetchSellerSalesAnalytics(shop.id);
       if (!active) return;
       setWeeklySales(analytics.weekly7d);
@@ -108,7 +111,14 @@ export default function SellerAnalytics() {
         </div>
 
         <div style={{ marginBottom: 20 }}>
-          {umkmId && <AISalesInsight umkmId={umkmId} defaultExpanded />}
+          {umkmLoaded && (
+            <AISalesInsight
+              umkmId={umkm?.id || ""}
+              umkmName={umkm?.name || profile?.shopName || profile?.name}
+              umkmCategory={umkm?.category}
+              defaultExpanded
+            />
+          )}
         </div>
 
         <Panel
