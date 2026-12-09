@@ -19,6 +19,7 @@ import ProductDetail from "@/pages/ProductDetail";
 import UMKMDetail from "@/pages/UMKMDetail";
 import Login from "@/pages/Login";
 import Register from "@/pages/Register";
+import SOPMitra from "@/pages/SOPMitra";
 
 // Buyer pages
 import BuyerDashboard from "@/pages/buyer/Dashboard";
@@ -80,6 +81,7 @@ function AppShell() {
           <Route path="/umkm/:slug" element={<UMKMDetail />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/sop-mitra" element={<SOPMitra />} />
 
           {/* Buyer */}
           <Route path="/buyer" element={withLayout("buyer", <BuyerDashboard />)} />

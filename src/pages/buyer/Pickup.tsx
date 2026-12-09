@@ -104,7 +104,8 @@ export default function BuyerPickup() {
             ) : (
               pickupOrders.map((order) => {
                 const qrCode =
-                  order.qrCode ??
+                  order.pickupCode ||
+                  order.qrCode ||
                   `PKP-${order.orderNumber.replace(/\D/g, "").slice(-4) || "0001"}`;
 
                 return (
@@ -117,7 +118,11 @@ export default function BuyerPickup() {
                         flexWrap: "wrap",
                       }}
                     >
-                      <QrTicket code={qrCode} caption="Tunjukkan ke penjual" />
+                      <QrTicket
+                        code={qrCode}
+                        caption="Tunjukkan ke penjual saat pickup"
+                        fileName={order.orderNumber}
+                      />
 
                       <div style={{ flex: "1 1 200px", minWidth: 0 }}>
                         <div style={{ marginBottom: 8 }}>

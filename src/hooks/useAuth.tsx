@@ -32,6 +32,14 @@ export interface SignUpPayload {
   role: "buyer" | "seller";
   phone?: string;
   shopName?: string;
+  category?: string;
+  address?: string;
+  nik?: string;
+  kkFileName?: string;
+  kkDocumentUrl?: string;
+  signatureDataUrl?: string;
+  agreedTerms?: boolean;
+  agreedSop?: boolean;
 }
 
 interface AuthActionResult {
@@ -231,34 +239,89 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const provisionSellerRecords = useCallback(
-    async (userId: string, name: string, phone?: string, shopName?: string) => {
+    async (
+      userId: string,
+      payload: Pick<
+        SignUpPayload,
+        | "name"
+        | "phone"
+        | "shopName"
+        | "category"
+        | "address"
+        | "nik"
+        | "kkFileName"
+        | "kkDocumentUrl"
+        | "signatureDataUrl"
+        | "agreedTerms"
+        | "agreedSop"
+      >
+    ) => {
       if (!supabase) return;
+      const {
+        name,
+        phone,
+        shopName,
+        category,
+        address,
+        nik,
+        kkFileName,
+        kkDocumentUrl,
+        signatureDataUrl,
+        agreedTerms,
+        agreedSop,
+      } = payload;
       const slugBase = (shopName || name || "umkm")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "");
       const uniqueSuffix = userId.slice(0, 6);
+      const resolvedCategory = category?.trim() || "Nasi & Lauk";
+      const resolvedAddress = address?.trim() || "Area Kampus UNESA Ketintang, Surabaya";
+      const docsSummary = [
+        nik ? `NIK: ${nik}` : null,
+        kkFileName ? `KK: ${kkFileName}` : null,
+        signatureDataUrl ? "TTD Digital Terlampir" : null,
+        agreedTerms ? "Setuju Syarat Mitra" : null,
+        agreedSop ? "Setuju SOP Food Safety" : null,
+      ]
+        .filter(Boolean)
+        .join(" | ");
 
       await supabase.from("umkm").insert({
         owner_id: userId,
         name: shopName?.trim() || name.trim(),
         slug: `${slugBase}-${uniqueSuffix}`,
         description: "Mitra UMKM baru SecondBit di sekitar kampus.",
-        category: "Nasi & Lauk",
-        address: "Area Kampus UNESA Ketintang, Surabaya",
+        category: resolvedCategory,
+        address: resolvedAddress,
         status: "Aktif",
       });
 
-      await supabase.from("umkm_applications").insert({
+      const baseAppRow = {
         user_id: userId,
         name: shopName?.trim() || name.trim(),
-        category: "Nasi & Lauk",
+        category: resolvedCategory,
         owner_name: name.trim(),
         phone: phone?.trim() || "-",
-        address: "Area Kampus UNESA Ketintang, Surabaya",
-        docs: "Registrasi Online",
+        address: resolvedAddress,
+        docs: docsSummary || "Registrasi Online",
         status: "approved",
+      };
+
+      const { error: extendedError } = await supabase.from("umkm_applications").insert({
+        ...baseAppRow,
+        nik: nik || null,
+        kk_file_name: kkFileName || null,
+        kk_document_url: kkDocumentUrl || null,
+        signature_data_url: signatureDataUrl || null,
+        agreed_terms: Boolean(agreedTerms),
+        agreed_sop: Boolean(agreedSop),
       });
+
+      // Fallback aman apabila kolom tambahan belum dijalankan di SQL Editor Supabase
+      if (extendedError) {
+        await supabase.from("umkm_applications").insert(baseAppRow);
+      }
     },
     []
   );
@@ -371,7 +434,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(signedInUser);
 
       if (safeRole === "seller") {
-        await provisionSellerRecords(signedInUser.id, name, phone, shopName);
+        await provisionSellerRecords(signedInUser.id, payload);
       }
 
       const loaded = await loadSupabaseProfile(signedInUser);

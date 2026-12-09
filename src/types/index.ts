@@ -83,6 +83,7 @@ export interface Order {
   createdAt: string;
   umkmName: string;
   qrCode?: string;
+  pickupCode?: string;
 }
 
 export interface OrderItem {
@@ -153,6 +154,7 @@ export interface SellerOrder {
   status: SellerOrderStatus;
   createdAt: string;
   pickupCode: string;
+  qrCode?: string;
 }
 
 export interface Settlement {

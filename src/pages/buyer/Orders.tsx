@@ -9,10 +9,12 @@ import {
   QrCode,
   RotateCcw,
   Flag,
+  X,
 } from "lucide-react";
 import PageHeader from "@/components/dashboard/PageHeader";
 import StatCard from "@/components/dashboard/StatCard";
 import Panel from "@/components/dashboard/Panel";
+import QrTicket from "@/components/dashboard/QrTicket";
 import StatusPill, { type PillTone } from "@/components/dashboard/StatusPill";
 import { formatPrice } from "@/utils/format";
 import { useAuth } from "@/hooks/useAuth";
@@ -52,6 +54,7 @@ export default function BuyerOrders() {
   const { profile } = useAuth();
   const [orders, setOrders] = useState<Order[]>([]);
   const [filter, setFilter] = useState<Filter>("all");
+  const [qrModalOrder, setQrModalOrder] = useState<Order | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -148,7 +151,7 @@ export default function BuyerOrders() {
             <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
               {visibleOrders.map((order) => {
                 const meta = STATUS_META[order.status];
-                const isPickup = order.status === "ready_for_pickup";
+                const isPickup = order.status === "ready_for_pickup" || order.status === "paid";
 
                 return (
                   <div
@@ -220,8 +223,9 @@ export default function BuyerOrders() {
                       </div>
 
                       {isPickup ? (
-                        <Link
-                          to="/buyer/pickup"
+                        <button
+                          type="button"
+                          onClick={() => setQrModalOrder(order)}
                           className="btn"
                           style={{
                             backgroundColor: "var(--primary)",
@@ -230,8 +234,8 @@ export default function BuyerOrders() {
                             padding: "8px 12px",
                           }}
                         >
-                          <QrCode size={14} /> QR Pickup
-                        </Link>
+                          <QrCode size={14} /> Tiket QR
+                        </button>
                       ) : order.status === "completed" ? (
                         <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
                           <button
@@ -309,6 +313,79 @@ export default function BuyerOrders() {
           )}
         </Panel>
       </div>
+
+      {qrModalOrder && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Tiket QR Pickup"
+          style={{
+            position: "fixed",
+            inset: 0,
+            zIndex: 999,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 16,
+          }}
+        >
+          <div
+            onClick={() => setQrModalOrder(null)}
+            style={{
+              position: "absolute",
+              inset: 0,
+              backgroundColor: "rgba(15, 23, 42, 0.55)",
+              backdropFilter: "blur(3px)",
+            }}
+          />
+          <div
+            style={{
+              position: "relative",
+              width: "min(380px, 100%)",
+              backgroundColor: "var(--background)",
+              borderRadius: "var(--radius-xl)",
+              border: "1px solid var(--border)",
+              boxShadow: "var(--shadow-xl)",
+              padding: "22px 20px",
+              zIndex: 1,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 14 }}>
+              <div>
+                <div style={{ fontSize: 15, fontWeight: 700 }}>Tiket QR Pickup</div>
+                <div style={{ fontSize: 11.5, color: "var(--muted)" }}>{qrModalOrder.umkmName}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrModalOrder(null)}
+                className="btn btn-icon btn-ghost"
+                aria-label="Tutup"
+                style={{ width: 32, height: 32, borderRadius: "var(--radius-full)" }}
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            <QrTicket
+              code={qrModalOrder.pickupCode || qrModalOrder.qrCode || qrModalOrder.orderNumber}
+              size={196}
+              caption={`${qrModalOrder.orderNumber} · Pickup ${qrModalOrder.pickupTime}`}
+              fileName={qrModalOrder.orderNumber}
+            />
+
+            <div style={{ marginTop: 16, display: "flex", gap: 8 }}>
+              <Link
+                to="/buyer/pickup"
+                onClick={() => setQrModalOrder(null)}
+                className="btn btn-primary"
+                style={{ flex: 1, fontSize: 12.5 }}
+              >
+                Buka Halaman Pickup
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </main>
   );
 }

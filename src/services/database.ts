@@ -137,6 +137,7 @@ function mapOrderRow(row: Record<string, unknown>): Order {
     createdAt: String(row.created_at),
     umkmName: String(row.umkm_name),
     qrCode: row.qr_code ? String(row.qr_code) : undefined,
+    pickupCode: row.pickup_code ? String(row.pickup_code) : undefined,
     products: Array.isArray(row.order_items)
       ? row.order_items.map((item: Record<string, unknown>) => ({
           productId: String(item.product_id ?? ""),
@@ -332,7 +333,7 @@ export async function createBuyerOrder(payload: {
       payment_method: payload.paymentMethod ?? "QRIS",
       pickup_time: payload.pickupTime ?? payload.product.pickupTime ?? "17:00 - 19:00",
       pickup_code: pickupCode,
-      qr_code: `SB-QR-${orderNumber}`,
+      qr_code: pickupCode,
     })
     .select("*")
     .single();
@@ -366,6 +367,7 @@ export async function createBuyerOrder(payload: {
       createdAt: String(orderRow.created_at),
       umkmName: String(orderRow.umkm_name),
       qrCode: orderRow.qr_code ? String(orderRow.qr_code) : undefined,
+      pickupCode: orderRow.pickup_code ? String(orderRow.pickup_code) : pickupCode,
       products: [
         {
           productId: payload.product.id,
@@ -539,6 +541,28 @@ export async function createSellerProduct(payload: {
   return { ok: true, product: mapProductRow(data) };
 }
 
+function mapSellerOrderRow(row: Record<string, unknown>): SellerOrder {
+  const itemsList = Array.isArray(row.order_items)
+    ? row.order_items
+        .map((i: Record<string, unknown>) => `${i.quantity}x ${i.product_name}`)
+        .join(" + ")
+    : "Pesanan SecondBit";
+
+  return {
+    id: String(row.order_number || row.id),
+    customer: String(row.customer_name || "Pembeli"),
+    items: itemsList || "Pesanan SecondBit",
+    total: Number(row.total_price ?? 0),
+    status: mapOrderStatusToSeller(row.status as OrderStatus),
+    createdAt: new Date(String(row.created_at)).toLocaleTimeString("id-ID", {
+      hour: "2-digit",
+      minute: "2-digit",
+    }),
+    pickupCode: String(row.pickup_code || "PKP-0000"),
+    qrCode: row.qr_code ? String(row.qr_code) : undefined,
+  };
+}
+
 export async function fetchSellerOrders(umkmId?: string | null): Promise<SellerOrder[]> {
   if (!isSupabaseConfigured || !supabase || !umkmId) return [];
   const { data, error } = await supabase
@@ -549,26 +573,27 @@ export async function fetchSellerOrders(umkmId?: string | null): Promise<SellerO
 
   if (error || !data) return [];
 
-  return data.map((row) => {
-    const itemsList = Array.isArray(row.order_items)
-      ? row.order_items
-          .map((i: Record<string, unknown>) => `${i.quantity}x ${i.product_name}`)
-          .join(" + ")
-      : "Pesanan SecondBit";
+  return data.map((row) => mapSellerOrderRow(row));
+}
 
-    return {
-      id: String(row.order_number || row.id),
-      customer: String(row.customer_name || "Pembeli"),
-      items: itemsList || "Pesanan SecondBit",
-      total: Number(row.total_price ?? 0),
-      status: mapOrderStatusToSeller(row.status as OrderStatus),
-      createdAt: new Date(String(row.created_at)).toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-      }),
-      pickupCode: String(row.pickup_code || "PKP-0000"),
-    };
-  });
+export async function lookupSellerOrderByCode(
+  umkmId: string,
+  rawCode: string
+): Promise<SellerOrder | null> {
+  if (!isSupabaseConfigured || !supabase || !umkmId) return null;
+  const code = rawCode.trim();
+  if (!code) return null;
+
+  const { data, error } = await supabase
+    .from("orders")
+    .select("*, order_items(*)")
+    .eq("umkm_id", umkmId)
+    .or(`pickup_code.ilike.${code},order_number.ilike.${code},qr_code.ilike.${code}`)
+    .limit(1)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return mapSellerOrderRow(data);
 }
 
 export async function updateSellerOrderStatus(orderNumberOrId: string, nextStatus: SellerOrderStatus): Promise<void> {
