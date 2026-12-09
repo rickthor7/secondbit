@@ -734,26 +734,38 @@ button {
   min-height: 100vh;
   background-color: var(--surface);
   position: relative;
-  overflow-x: hidden;
+  overflow-x: clip;
+}
+
+.dash-shell .container {
+  max-width: 100%;
 }
 
 .dash-sidebar {
   display: flex;
   flex-direction: column;
+  align-self: flex-start;
   width: 264px;
   flex-shrink: 0;
   position: sticky;
   top: 0;
   height: 100vh;
+  height: calc(100dvh / var(--ui-zoom, 1));
   overflow: hidden;
   transition: width 0.28s cubic-bezier(0.4, 0, 0.2, 1),
+    min-width 0.28s cubic-bezier(0.4, 0, 0.2, 1),
     opacity 0.22s ease,
     visibility 0.28s;
   z-index: var(--z-sticky);
 }
 
+.dash-sidebar-inner {
+  transition: transform 0.28s cubic-bezier(0.4, 0, 0.2, 1);
+}
+
 .dash-main {
   flex: 1;
+  width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -938,6 +950,10 @@ button {
     pointer-events: auto !important;
   }
 
+  .dash-sidebar[data-desktop-open="true"] .dash-sidebar-inner {
+    transform: translateX(0);
+  }
+
   .dash-sidebar[data-desktop-open="false"] {
     width: 0 !important;
     min-width: 0 !important;
@@ -947,6 +963,10 @@ button {
     pointer-events: none !important;
     border-right-width: 0 !important;
     border-right-color: transparent !important;
+  }
+
+  .dash-sidebar[data-desktop-open="false"] .dash-sidebar-inner {
+    transform: translateX(-100%);
   }
 
   .dash-bottom-nav {
