@@ -49,7 +49,7 @@ function formatIdr(value: number): string {
 export async function generateGeminiInsights(
   payload: AIInsightsRequestPayload,
   apiKey: string,
-  model = "gemini-2.5-flash"
+  model = "gemini-3.5-flash-lite"
 ): Promise<{ ok: boolean; status: number; data: Record<string, unknown> }> {
   if (!apiKey) {
     return {
@@ -135,7 +135,6 @@ ${question ? `\nPertanyaan Spesifik Pemilik UMKM:\n"${question}"` : ""}`;
           },
         ],
         generationConfig: {
-          temperature: 0.4,
           maxOutputTokens: 1024,
           responseMimeType: "application/json",
         },
@@ -145,22 +144,34 @@ ${question ? `\nPertanyaan Spesifik Pemilik UMKM:\n"${question}"` : ""}`;
     const raw = (await response.json()) as {
       error?: { message?: string };
       candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
+        content?: { parts?: Array<{ text?: string; thought?: boolean }> };
       }>;
     };
 
     if (!response.ok) {
+      const errMsg = raw.error?.message || "Permintaan ke Google AI API gagal.";
+      if (
+        model !== "gemini-3.5-flash-lite" &&
+        (response.status === 404 || errMsg.toLowerCase().includes("no longer available"))
+      ) {
+        return generateGeminiInsights(payload, apiKey, "gemini-3.5-flash-lite");
+      }
       return {
         ok: false,
         status: response.status,
         data: {
-          error: raw.error?.message || "Permintaan ke Google AI API gagal.",
+          error: errMsg,
           code: "GEMINI_API_ERROR",
         },
       };
     }
 
-    const text = raw.candidates?.[0]?.content?.parts?.[0]?.text?.trim() || "";
+    const parts = raw.candidates?.[0]?.content?.parts ?? [];
+    const text = parts
+      .filter((p) => !p.thought && typeof p.text === "string")
+      .map((p) => p.text)
+      .join("")
+      .trim();
     if (!text) {
       return {
         ok: false,
@@ -248,7 +259,7 @@ export default async function handler(req: VercelRequestLike, res: VercelRespons
   const proc = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process;
   const apiKey =
     proc?.env?.GOOGLE_AI_API_KEY?.trim() || proc?.env?.GEMINI_API_KEY?.trim() || "";
-  const model = proc?.env?.GOOGLE_AI_MODEL?.trim() || "gemini-2.5-flash";
+  const model = proc?.env?.GOOGLE_AI_MODEL?.trim() || "gemini-3.5-flash-lite";
 
   const result = await generateGeminiInsights(body, apiKey, model);
   return res.status(result.status).json(result.data);

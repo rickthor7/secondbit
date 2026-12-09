@@ -36,7 +36,7 @@ function localServerApiPlugin(): Plugin {
           try {
             const payload = parsed as AIInsightsRequestPayload;
             const apiKey = env.GOOGLE_AI_API_KEY?.trim() || env.GEMINI_API_KEY?.trim() || "";
-            const model = env.GOOGLE_AI_MODEL?.trim() || "gemini-2.5-flash";
+            const model = env.GOOGLE_AI_MODEL?.trim() || "gemini-3.5-flash-lite";
             const result = await generateGeminiInsights(payload, apiKey, model);
             res.statusCode = result.status;
             res.setHeader("Content-Type", "application/json");
