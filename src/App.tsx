@@ -7,6 +7,7 @@ import Navbar from "@/components/layout/Navbar";
 import Footer from "@/components/layout/Footer";
 import BottomNav from "@/components/layout/BottomNav";
 import DashboardLayout from "@/components/layout/DashboardLayout";
+import AppearanceDrawer from "@/components/shared/AppearanceDrawer";
 import { isDashboardPath, type DashboardRole } from "@/config/dashboardConfig";
 
 // Public pages
@@ -122,6 +123,7 @@ function AppShell() {
 
       {!inDashboard && <Footer />}
       {!inDashboard && <BottomNav />}
+      <AppearanceDrawer />
     </div>
   );
 }

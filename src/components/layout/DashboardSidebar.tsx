@@ -1,6 +1,6 @@
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import type { CSSProperties } from "react";
-import { LogOut, Moon, Sun, PanelLeftClose, ArrowLeft } from "lucide-react";
+import { LogOut, Moon, Sun, PanelLeftClose, ArrowLeft, Palette } from "lucide-react";
 import Swal from "sweetalert2";
 import { useTheme } from "@/hooks/useTheme";
 import { useAuth } from "@/hooks/useAuth";
@@ -22,7 +22,7 @@ export default function DashboardSidebar({
 }: DashboardSidebarProps) {
   const location = useLocation();
   const navigate = useNavigate();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, openAppearance } = useTheme();
   const { profile, signOut } = useAuth();
   const palette = config.sidebar;
   const displayName = profile?.name || config.user.name;
@@ -309,6 +309,18 @@ export default function DashboardSidebar({
           <ArrowLeft size={15} />
           Kembali ke Marketplace
         </Link>
+
+        <button
+          type="button"
+          onClick={() => {
+            openAppearance();
+            handleNavClick();
+          }}
+          style={linkStyle}
+        >
+          <Palette size={15} />
+          Pengaturan Tampilan
+        </button>
 
         <button type="button" onClick={toggleTheme} style={linkStyle}>
           {theme === "dark" ? <Sun size={15} /> : <Moon size={15} />}

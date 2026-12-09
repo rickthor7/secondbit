@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Bell, Moon, Sun, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+import { Bell, Moon, Sun, PanelLeftClose, PanelLeftOpen, Palette } from "lucide-react";
 import Swal from "sweetalert2";
 import { useTheme } from "@/hooks/useTheme";
 import logoImg from "@/assets/images/logo.jpg";
@@ -16,7 +16,7 @@ export default function DashboardNavbar({
   isSidebarOpen,
   onToggleSidebar,
 }: DashboardNavbarProps) {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, openAppearance } = useTheme();
   const palette = config.navbar;
 
   const showNotifications = () => {
@@ -194,6 +194,26 @@ export default function DashboardNavbar({
                 {config.notifications}
               </span>
             )}
+          </button>
+
+          <button
+            type="button"
+            onClick={openAppearance}
+            aria-label="Pengaturan Tampilan"
+            title="Pengaturan Tampilan (Warna, Tema, Font, Ukuran)"
+            style={{
+              width: 36,
+              height: 36,
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: "var(--radius-md)",
+              border: "none",
+              backgroundColor: "transparent",
+              color: palette.text,
+            }}
+          >
+            <Palette size={18} />
           </button>
 
           <button

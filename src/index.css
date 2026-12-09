@@ -1085,3 +1085,40 @@ button {
   font-size: 14px !important;
   box-shadow: 0 4px 14px rgba(238, 77, 45, 0.35) !important;
 }
+
+/* ===== Dynamic Appearance Settings (Scale, Density, Reduced Motion) ===== */
+#root {
+  zoom: var(--ui-zoom, 1);
+  font-family: var(--font-family);
+}
+
+input,
+select,
+textarea {
+  font-family: var(--font-family);
+}
+
+[data-density="compact"] .dash-content {
+  padding: 14px 16px 32px !important;
+}
+
+[data-density="compact"] .card-body {
+  padding: 10px 12px !important;
+}
+
+[data-density="spacious"] .dash-content {
+  padding: 28px 32px 56px !important;
+}
+
+[data-density="spacious"] .card-body {
+  padding: 18px 20px !important;
+}
+
+[data-reduce-motion="true"] *,
+[data-reduce-motion="true"] *::before,
+[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+  scroll-behavior: auto !important;
+}

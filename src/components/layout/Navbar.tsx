@@ -10,6 +10,7 @@ import {
   ChevronDown,
   Sun,
   Moon,
+  Palette,
 } from "lucide-react";
 import { useTheme } from "@/hooks/useTheme";
 import { getRoleHomePath, useAuth } from "@/hooks/useAuth";
@@ -29,7 +30,7 @@ export default function Navbar() {
   });
   const location = useLocation();
   const navigate = useNavigate();
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, openAppearance } = useTheme();
 
   const handleCloseTopBanner = () => {
     setIsTopBannerVisible(false);
@@ -425,6 +426,23 @@ export default function Navbar() {
                 )}
               </button>
 
+              {/* Appearance Settings */}
+              <button
+                className="btn btn-icon btn-ghost"
+                onClick={openAppearance}
+                aria-label="Pengaturan Tampilan"
+                title="Pengaturan Tampilan (Warna, Font, Ukuran)"
+                style={{
+                  display: "flex",
+                  width: 36,
+                  height: 36,
+                  borderRadius: "var(--radius-full)",
+                  transition: "all var(--transition-fast)",
+                }}
+              >
+                <Palette size={18} style={{ color: "var(--primary)" }} />
+              </button>
+
               {/* Search icon - Mobile */}
               <Link
                 to="/explore"
@@ -578,6 +596,31 @@ export default function Navbar() {
               >
                 <span>✨</span>
                 <span>Apa itu SecondBit? (Info Platform)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setIsMobileMenuOpen(false);
+                  openAppearance();
+                }}
+                style={{
+                  padding: "12px 16px",
+                  fontSize: 14,
+                  fontWeight: 600,
+                  color: "var(--foreground)",
+                  backgroundColor: "var(--surface)",
+                  borderRadius: "var(--radius-md)",
+                  border: "1px solid var(--border)",
+                  textAlign: "left",
+                  cursor: "pointer",
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 8,
+                  marginTop: 6,
+                }}
+              >
+                <Palette size={16} style={{ color: "var(--primary)" }} />
+                <span>Pengaturan Tampilan (Tema, Warna, Font)</span>
               </button>
               <hr
                 style={{
